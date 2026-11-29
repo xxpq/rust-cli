@@ -1,8 +1,10 @@
-//! 行的增量（[`Projection`] 的一部分，从 mod.rs 拆出：800 行上限）：流式正文与思考、落定的消息、工具调用行与权限询问。
+//! 行的增量（[`Projection`] 的一部分，从 mod.rs 拆出：800 行上限）：流式正文与思考、落定的消息、工具调用行与交互询问
+//! （权限 / 提问 / 计划审批）。
 
 use rust_cli_kernel_api::message::{ContentBlock, Message, UserOrigin};
 use rust_cli_kernel_api::model::BlockDelta;
 use rust_cli_kernel_api::orchestration::InteractionRequest;
+use rust_cli_kernel_api::tool_names::{ASK_USER_QUESTION, EXIT_PLAN_MODE};
 use rust_cli_kernel_api::user_input::INTERRUPT_TEXTS;
 use serde_json::{Value, json};
 
@@ -206,40 +208,113 @@ impl Projection {
         self.append(tool_key(tool_use), row, out);
     }
 
-    /// 登记一个询问（只有权限询问进 pendingInteractions，P1）。返回它所属的工具调用。
+    /// 登记一个询问（Permission / Question / PlanApproval 进 `pendingInteractions`；MCP 的两类不进）。返回它所属的工具调用。
+    ///
+    /// 契约 v1（宿主 Heart / x-studio 双端依赖，改形状前先与宿主方对齐）：
+    /// - 外层 `kind` 与 `payload.kind` 一致，`anchorRowId` 指向发起询问的工具行；
+    /// - Question：`toolName:"AskUserQuestion"`，`questions` 原样透传，`summary` 是第一道题文字
+    ///   （`questions[0].question`，缺则回退工具名）；
+    /// - PlanApproval：`toolName:"ExitPlanMode"`，`plan` 全文不截断，`summary` 是首个非空行
+    ///   （去尾空白，超过 200 字符截断加「…」，空计划回退工具名）；
+    /// - Permission：`summary/detail/options/fullAccessOption` 照旧；
+    /// - `schema/inbound.json` 的 answer 已容纳三类载荷（`optionId/freeText/action/content`），schema 不动。
     pub(super) fn ask(
         &mut self,
         interaction: &str,
         request: &InteractionRequest,
         now: u64,
     ) -> Option<String> {
-        let InteractionRequest::Permission {
-            tool_use,
-            tool,
-            input,
-            message,
-            ..
-        } = request
-        else {
-            return None;
+        let (tool_use, kind, payload) = match request {
+            InteractionRequest::Permission {
+                tool_use,
+                tool,
+                input,
+                message,
+                ..
+            } => (
+                tool_use,
+                "permission",
+                json!({
+                    "kind": "permission",
+                    "toolCallId": tool_use.as_str(),
+                    "toolName": tool,
+                    "summary": message,
+                    "detail": input,
+                    "freeText": true,
+                    "fullAccessOption": state::full_access_option(),
+                    "options": state::permission_options(),
+                }),
+            ),
+            InteractionRequest::Question {
+                tool_use,
+                questions,
+                ..
+            } => (
+                tool_use,
+                "question",
+                json!({
+                    "kind": "question",
+                    "toolCallId": tool_use.as_str(),
+                    "toolName": ASK_USER_QUESTION,
+                    "questions": questions,
+                    "summary": question_summary(questions),
+                }),
+            ),
+            InteractionRequest::PlanApproval { tool_use, plan, .. } => (
+                tool_use,
+                "plan_approval",
+                json!({
+                    "kind": "plan_approval",
+                    "toolCallId": tool_use.as_str(),
+                    "toolName": EXIT_PLAN_MODE,
+                    "plan": plan,
+                    "summary": plan_summary(plan),
+                }),
+            ),
+            // MCP 的 Elicitation / Sampling 走 v5 专线，不进宿主的 pendingInteractions。
+            InteractionRequest::McpElicitation { .. } | InteractionRequest::McpSampling { .. } => {
+                return None;
+            }
         };
         let anchor = self.row_id(&tool_key(tool_use.as_str()));
         self.pending.push(json!({
             "interactionId": interaction,
-            "kind": "permission",
+            "kind": kind,
             "anchorRowId": anchor,
             "createdAt": now,
-            "payload": {
-                "kind": "permission",
-                "toolCallId": tool_use.as_str(),
-                "toolName": tool,
-                "summary": message,
-                "detail": input,
-                "freeText": true,
-                "fullAccessOption": state::full_access_option(),
-                "options": state::permission_options(),
-            },
+            "payload": payload,
         }));
         Some(tool_use.as_str().to_owned())
+    }
+}
+
+/// Question 的 `summary`：第一道题的文字（宿主列表的标题行）；形状不合时回退工具名。
+fn question_summary(questions: &Value) -> String {
+    questions
+        .as_array()
+        .and_then(|items| items.first())
+        .and_then(|first| first.get("question"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map_or_else(|| ASK_USER_QUESTION.to_owned(), str::to_owned)
+}
+
+/// PlanApproval 的 `summary`：计划首个非空行（去尾空白），过长截断加「…」；空计划回退工具名。`plan` 本身全文不截断。
+fn plan_summary(plan: &str) -> String {
+    let first = plan
+        .lines()
+        .map(str::trim_end)
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default();
+    if first.is_empty() {
+        return EXIT_PLAN_MODE.to_owned();
+    }
+    if first.chars().count() > 200 {
+        let mut truncated: String = first.chars().take(200).collect();
+        truncated.push('…');
+        truncated
+    } else {
+        first.to_owned()
     }
 }

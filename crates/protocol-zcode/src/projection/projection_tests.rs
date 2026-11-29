@@ -275,6 +275,133 @@ fn a_permission_ask_marks_the_tool_and_lists_the_interaction() {
 }
 
 #[test]
+fn a_question_ask_projects_and_resolves_with_the_answer() {
+    let mut feed = Feed::new();
+    feed.apply(KernelEvent::TurnStarted {
+        turn: TurnId::new("turn_1"),
+        command: None,
+        origin: rust_cli_kernel_api::session_api::TurnOrigin::Input,
+        started_at: 0,
+        works: Vec::new(),
+    });
+    let tool = ToolUseId::new("toolu_q1");
+    let questions = json!([{
+        "question": "这次改动是否包含服务端？",
+        "header": "范围",
+        "options": [
+            {"label": "包含", "description": "两端一起改"},
+            {"label": "仅客户端", "description": "只改前端"}
+        ],
+        "multiSelect": false
+    }]);
+    feed.apply(KernelEvent::MessageDone {
+        message: assistant(
+            "msg_aq",
+            vec![ContentBlock::ToolUse {
+                id: tool.clone(),
+                name: "AskUserQuestion".into(),
+                input: json!({"questions": questions}),
+            }],
+        ),
+    });
+    let asked = feed.apply(KernelEvent::InteractionAsked {
+        interaction: InteractionId::new("int_q"),
+        request: InteractionRequest::Question {
+            tool_use: tool.clone(),
+            questions: questions.clone(),
+            asked_by: None,
+        },
+    });
+    assert_eq!(asked[0]["row"]["status"], "pendingApproval");
+    let pending = &asked[1]["patch"]["pendingInteractions"][0];
+    assert_eq!(pending["kind"], "question");
+    assert_eq!(pending["payload"]["kind"], "question");
+    assert_eq!(pending["payload"]["toolName"], "AskUserQuestion");
+    assert_eq!(pending["payload"]["toolCallId"], "toolu_q1");
+    assert_eq!(pending["payload"]["questions"], questions);
+    assert_eq!(pending["payload"]["summary"], "这次改动是否包含服务端？");
+    assert_eq!(pending["anchorRowId"], asked[0]["row"]["rowId"]);
+    assert_eq!(feed.projection.pending_permissions(), 1);
+
+    let resolved = feed.apply(KernelEvent::InteractionResolved {
+        interaction: InteractionId::new("int_q"),
+    });
+    assert_eq!(resolved[0]["row"]["status"], "running");
+    assert_eq!(resolved[1]["patch"]["pendingInteractions"], json!([]));
+    // 重复 resolve：pending 已空，不再出 pendingInteractions（投影侧 alreadyResolved）。
+    let again = feed.apply(KernelEvent::InteractionResolved {
+        interaction: InteractionId::new("int_q"),
+    });
+    assert!(
+        again
+            .iter()
+            .all(|op| op["patch"].get("pendingInteractions").is_none())
+    );
+    // 工具执行完：模型收到含答案的工具结果。
+    let done = feed.apply(KernelEvent::ToolDone {
+        tool_use: tool,
+        output: rust_cli_kernel_api::tool::ToolOutput {
+            content: vec![ToolResultContent::Text {
+                text: "包含".into(),
+            }],
+            is_error: false,
+            display: Value::Null,
+        },
+        cancelled: false,
+    });
+    assert_eq!(done[0]["row"]["status"], "success");
+    assert_eq!(done[0]["row"]["output"]["text"], "包含");
+    assert_eq!(feed.projection.pending_permissions(), 0);
+}
+
+#[test]
+fn a_plan_approval_ask_projects_and_resolves() {
+    let mut feed = Feed::new();
+    feed.apply(KernelEvent::TurnStarted {
+        turn: TurnId::new("turn_1"),
+        command: None,
+        origin: rust_cli_kernel_api::session_api::TurnOrigin::Input,
+        started_at: 0,
+        works: Vec::new(),
+    });
+    let tool = ToolUseId::new("toolu_p1");
+    let plan = "# 补齐交互通道\n\n1. 投影\n2. resolve\n";
+    feed.apply(KernelEvent::MessageDone {
+        message: assistant(
+            "msg_ap",
+            vec![ContentBlock::ToolUse {
+                id: tool.clone(),
+                name: "ExitPlanMode".into(),
+                input: json!({"plan": plan}),
+            }],
+        ),
+    });
+    let asked = feed.apply(KernelEvent::InteractionAsked {
+        interaction: InteractionId::new("int_p"),
+        request: InteractionRequest::PlanApproval {
+            tool_use: tool,
+            plan: plan.into(),
+            asked_by: None,
+        },
+    });
+    assert_eq!(asked[0]["row"]["status"], "pendingApproval");
+    let pending = &asked[1]["patch"]["pendingInteractions"][0];
+    assert_eq!(pending["kind"], "plan_approval");
+    assert_eq!(pending["payload"]["kind"], "plan_approval");
+    assert_eq!(pending["payload"]["toolName"], "ExitPlanMode");
+    assert_eq!(pending["payload"]["toolCallId"], "toolu_p1");
+    assert_eq!(pending["payload"]["plan"], plan);
+    assert_eq!(pending["payload"]["summary"], "# 补齐交互通道");
+    assert_eq!(pending["anchorRowId"], asked[0]["row"]["rowId"]);
+    let resolved = feed.apply(KernelEvent::InteractionResolved {
+        interaction: InteractionId::new("int_p"),
+    });
+    assert_eq!(resolved[0]["row"]["status"], "running");
+    assert_eq!(resolved[1]["patch"]["pendingInteractions"], json!([]));
+    assert_eq!(feed.projection.pending_permissions(), 0);
+}
+
+#[test]
 fn an_interrupted_turn_cancels_running_tools() {
     let mut feed = Feed::new();
     feed.apply(KernelEvent::TurnStarted {

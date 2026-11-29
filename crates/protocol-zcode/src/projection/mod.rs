@@ -169,6 +169,7 @@ impl Projection {
         })
     }
 
+    /// 待交互数（Permission / Question / PlanApproval 三类合计；MCP 两类不进 pendingInteractions）。
     pub fn pending_permissions(&self) -> usize {
         self.pending.len()
     }

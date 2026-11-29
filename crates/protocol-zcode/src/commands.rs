@@ -2,7 +2,9 @@
 
 use rust_cli_base::sync::LockUnpoisoned;
 use rust_cli_kernel_api::ids::{CommandId, InteractionId, SessionId};
-use rust_cli_kernel_api::interaction::PermissionAnswer;
+use rust_cli_kernel_api::interaction::{
+    Answer, PermissionAnswer, PlanApprovalAnswer, QuestionAnswer,
+};
 use rust_cli_kernel_api::model::ModelSelection;
 use rust_cli_kernel_api::orchestration::InteractionRequest;
 use rust_cli_kernel_api::permission::PermissionMode;
@@ -119,6 +121,10 @@ struct ResolvePayload {
 struct AnswerPayload {
     option_id: Option<String>,
     free_text: Option<String>,
+    /// 询问级动作（schema 枚举 accept/decline/cancel）：Question 的放弃走 `decline`。
+    action: Option<String>,
+    /// 自由对象（schema 只约束是对象）：Question 的作答载荷 `{ answers: {问题文字: 答案} }`。
+    content: Option<Value>,
 }
 
 /// setFollowupMode 的 payload。
@@ -469,6 +475,120 @@ async fn send_text(
     )
 }
 
+/// `resolveInteraction` 的拒绝原因（两种错误码分开：已解决 vs 应答形状）。
+#[derive(Debug, PartialEq)]
+enum Refused {
+    /// 交互已不在 pending（或视图不可用）：`proto.alreadyResolved`。
+    AlreadyResolved,
+    /// 应答与待交互的种类对不上（宿主实现错误）：`proto.badAnswer`。
+    BadAnswer(&'static str),
+}
+
+/// 宿主的应答 → 内核的 [`Answer`]（纯函数：零 I/O，便于单测三类映射与拒绝路径）。
+/// 契约 v1（宿主 Heart / x-studio 双端依赖）：
+/// - Permission：optionId allowOnce/fullAccess → Allow（不记规则）、allowAlways → Allow（记 suggestions）、
+///   其它 → Deny（freeText 当反馈）；
+/// - Question：`content.answers`（问题文字 → 答案）→ Answered（annotations/response/followUp/afk 留空）；
+///   `action:"decline"` → Declined；两者都没有 → 拒绝（宿主实现错误不伪装成用户拒答）；
+/// - PlanApproval：`optionId:"approve"` → Approve{mode: 会话当前权限模式}，其余（含未知 optionId）一律
+///   KeepPlanning{feedback: freeText}（宽进，宿主新增枚举不炸会话）；
+/// - MCP 的两类不进 pendingInteractions，这条命令回答不了它们。
+fn answer_for(
+    pending: Option<&InteractionRequest>,
+    answer: &AnswerPayload,
+    mode: PermissionMode,
+) -> Result<Answer, Refused> {
+    let Some(request) = pending else {
+        return Err(Refused::AlreadyResolved);
+    };
+    match request {
+        InteractionRequest::Permission { suggestions, .. } => {
+            let permission = match answer.option_id.as_deref() {
+                Some("allowOnce" | "fullAccess") => PermissionAnswer::Allow {
+                    remember: Vec::new(),
+                },
+                Some("allowAlways") => PermissionAnswer::Allow {
+                    remember:
+                        rust_cli_kernel_api::permission_updates::PermissionUpdate::always_allow(
+                            suggestions.clone(),
+                        ),
+                },
+                _ => PermissionAnswer::Deny {
+                    feedback: feedback(answer.free_text.as_deref()),
+                },
+            };
+            Ok(Answer::Permission(permission))
+        }
+        InteractionRequest::Question { .. } => {
+            if let Some(answers) = answer
+                .content
+                .as_ref()
+                .and_then(|content| content.get("answers"))
+            {
+                return Ok(Answer::Question(QuestionAnswer::Answered {
+                    answers: question_answers(answers)?,
+                    annotations: std::collections::BTreeMap::new(),
+                    response: None,
+                    follow_up: false,
+                    afk_timeout_ms: None,
+                }));
+            }
+            if answer.action.as_deref() == Some("decline") {
+                return Ok(Answer::Question(QuestionAnswer::Declined));
+            }
+            Err(Refused::BadAnswer(
+                "question answer needs content.answers or action=decline",
+            ))
+        }
+        InteractionRequest::PlanApproval { .. } => {
+            // 宽进：keepPlanning 与未知 optionId 一律退回，宿主新增枚举不炸会话。
+            let approval = if answer.option_id.as_deref() == Some("approve") {
+                PlanApprovalAnswer::Approve { mode }
+            } else {
+                PlanApprovalAnswer::KeepPlanning {
+                    feedback: feedback(answer.free_text.as_deref()),
+                }
+            };
+            Ok(Answer::PlanApproval(approval))
+        }
+        InteractionRequest::McpElicitation { .. } | InteractionRequest::McpSampling { .. } => {
+            // MCP 的询问不进 pendingInteractions（走 v5 专线），这条命令回答不了它们。
+            Err(Refused::BadAnswer(
+                "MCP interactions are not answered over resolveInteraction",
+            ))
+        }
+    }
+}
+
+/// `content.answers`（问题文字 → 答案字符串）读成 map；形状不对按宿主实现错误拒绝。
+fn question_answers(
+    answers: &Value,
+) -> Result<std::collections::BTreeMap<String, String>, Refused> {
+    let Some(entries) = answers.as_object() else {
+        return Err(Refused::BadAnswer("content.answers must be an object"));
+    };
+    entries
+        .iter()
+        .map(|(question, value)| {
+            value
+                .as_str()
+                .map(|value| (question.clone(), value.to_owned()))
+                .ok_or(Refused::BadAnswer("content.answers values must be strings"))
+        })
+        .collect()
+}
+
+/// 用户附带的说明（Permission 的 Deny 与 PlanApproval 的 KeepPlanning 共用）：去空白、空串当没给。
+fn feedback(text: Option<&str>) -> Option<String> {
+    text.map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+/// resolveInteraction：把宿主的应答翻成内核 [`Answer`]，三类交互各走一套载荷（契约 v1，见
+/// [`answer_for`]）。`schema/inbound.json` 的 answer 是 `{optionId?, freeText?, action?, content?}`
+/// 四字段并集，三种载荷都放得下，schema 不动。Permission 的副作用留在这里：fullAccess 先切
+/// BypassPermissions 再放行这一次，Deny 走 `live.deny` 投 cancelled。
 async fn resolve(
     handle: &dyn SessionHandle,
     live: &crate::live::Live,
@@ -480,29 +600,46 @@ async fn resolve(
         Err(ack) => return *ack,
     };
     let interaction = resolved.interaction_id.as_str();
-    let option = resolved.answer.option_id.as_deref();
-    let pending = handle.view().await.ok().and_then(|view| {
+    let view = handle.view().await.ok();
+    // Approve{mode} 记录当前权限模式（与 SetMode 同源字段）；视图不可用时 pending 也是 None，
+    // 会走 alreadyResolved，这里的缺省值用不到。
+    let mode = view
+        .as_ref()
+        .map_or(PermissionMode::Default, |view| view.mode);
+    let pending = view.and_then(|view| {
         view.pending
             .into_iter()
             .find(|(id, _)| id.as_str() == interaction)
             .map(|(_, request)| request)
     });
-    let Some(InteractionRequest::Permission {
-        suggestions,
-        tool_use: tool,
-        ..
-    }) = pending
-    else {
-        return Ack::refused(
-            &envelope.command_id,
-            Status::Noop,
-            "proto.alreadyResolved",
-            "the interaction is no longer pending",
-            revision,
-        );
+    let answer = match answer_for(pending.as_ref(), &resolved.answer, mode) {
+        Ok(answer) => answer,
+        Err(Refused::AlreadyResolved) => {
+            return Ack::refused(
+                &envelope.command_id,
+                Status::Noop,
+                "proto.alreadyResolved",
+                "the interaction is no longer pending",
+                revision,
+            );
+        }
+        Err(Refused::BadAnswer(reason)) => {
+            return Ack::refused(
+                &envelope.command_id,
+                Status::Rejected,
+                "proto.badAnswer",
+                format!("Invalid answer: {reason}"),
+                revision,
+            );
+        }
     };
-    // “完全访问”：先把会话切到 yolo（之后不再询问），再放行这一次。
-    if option == Some("fullAccess") {
+    // “完全访问”：先把会话切到 yolo（之后不再询问），再放行这一次（只对权限询问）。
+    if resolved.answer.option_id.as_deref() == Some("fullAccess")
+        && matches!(
+            pending.as_ref(),
+            Some(InteractionRequest::Permission { .. })
+        )
+    {
         send(
             handle,
             &format!("{}:mode", envelope.command_id),
@@ -512,31 +649,17 @@ async fn resolve(
         )
         .await;
     }
-    let answer = match option {
-        Some("allowOnce" | "fullAccess") => PermissionAnswer::Allow {
-            remember: Vec::new(),
-        },
-        Some("allowAlways") => PermissionAnswer::Allow {
-            remember: rust_cli_kernel_api::permission_updates::PermissionUpdate::always_allow(
-                suggestions,
-            ),
-        },
-        _ => PermissionAnswer::Deny {
-            feedback: resolved
-                .answer
-                .free_text
-                .as_deref()
-                .map(str::trim)
-                .filter(|text| !text.is_empty())
-                .map(str::to_owned),
-        },
-    };
-    if let PermissionAnswer::Deny { .. } = &answer {
-        live.deny(&tool);
+    // 用户拒绝了这个工具调用：裁决在内核事件之前，结果投成 cancelled（与 Node 相同）。
+    if let (
+        Some(InteractionRequest::Permission { tool_use, .. }),
+        Answer::Permission(PermissionAnswer::Deny { .. }),
+    ) = (pending.as_ref(), &answer)
+    {
+        live.deny(tool_use);
     }
     let command = Command::ResolveInteraction {
         interaction: InteractionId::new(interaction),
-        answer: answer.into(),
+        answer,
     };
     // 与 Node 相同：ACK 不带 result（答案已经进了会话，投影随事件更新）。
     ack_of(
@@ -688,4 +811,188 @@ fn unknown(command: &str, reason: String, revision: u64) -> Ack {
         reason,
         revision,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_cli_kernel_api::ids::ToolUseId;
+    use rust_cli_kernel_api::permission::PermissionRule;
+
+    fn answer(
+        option_id: Option<&str>,
+        free_text: Option<&str>,
+        action: Option<&str>,
+        content: Option<Value>,
+    ) -> AnswerPayload {
+        AnswerPayload {
+            option_id: option_id.map(str::to_owned),
+            free_text: free_text.map(str::to_owned),
+            action: action.map(str::to_owned),
+            content,
+        }
+    }
+
+    fn permission() -> InteractionRequest {
+        InteractionRequest::Permission {
+            tool_use: ToolUseId::new("toolu_1"),
+            tool: "Bash".into(),
+            input: json!({"command": "ls"}),
+            message: "Run `ls`?".into(),
+            suggestions: Vec::new(),
+            rule_seed: None,
+            asked_by: None,
+            machine: Default::default(),
+            once: false,
+        }
+    }
+
+    fn question() -> InteractionRequest {
+        InteractionRequest::Question {
+            tool_use: ToolUseId::new("toolu_2"),
+            questions: json!([{"question": "用哪个方案？"}]),
+            asked_by: None,
+        }
+    }
+
+    fn plan_approval() -> InteractionRequest {
+        InteractionRequest::PlanApproval {
+            tool_use: ToolUseId::new("toolu_3"),
+            plan: "# 计划\n1. 落码".into(),
+            asked_by: None,
+        }
+    }
+
+    #[test]
+    fn a_missing_pending_interaction_is_already_resolved() {
+        let payload = answer(Some("approve"), None, None, None);
+        assert_eq!(
+            answer_for(None, &payload, PermissionMode::Default),
+            Err(Refused::AlreadyResolved),
+        );
+    }
+
+    #[test]
+    fn permission_answers_keep_the_existing_mapping() {
+        let request = permission();
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(Some("allowOnce"), None, None, None),
+                PermissionMode::Default,
+            ),
+            Ok(Answer::Permission(PermissionAnswer::Allow {
+                remember: Vec::new(),
+            })),
+        );
+        let with_rule = InteractionRequest::Permission {
+            tool_use: ToolUseId::new("toolu_1"),
+            tool: "Bash".into(),
+            input: json!({"command": "ls"}),
+            message: "Run `ls`?".into(),
+            suggestions: vec![PermissionRule {
+                tool: "Bash".into(),
+                content: Some("ls".into()),
+            }],
+            rule_seed: None,
+            asked_by: None,
+            machine: Default::default(),
+            once: false,
+        };
+        assert!(matches!(
+            answer_for(
+                Some(&with_rule),
+                &answer(Some("allowAlways"), None, None, None),
+                PermissionMode::Default,
+            ),
+            Ok(Answer::Permission(PermissionAnswer::Allow { remember }))
+                if remember.len() == 1
+        ));
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(None, Some("  不行  "), None, None),
+                PermissionMode::Default,
+            ),
+            Ok(Answer::Permission(PermissionAnswer::Deny {
+                feedback: Some("不行".into()),
+            })),
+        );
+    }
+
+    #[test]
+    fn a_question_answer_reads_content_answers() {
+        let request = question();
+        let payload = answer(
+            None,
+            None,
+            None,
+            Some(json!({"answers": {"用哪个方案？": "A 方案"}})),
+        );
+        assert_eq!(
+            answer_for(Some(&request), &payload, PermissionMode::Default),
+            Ok(Answer::Question(QuestionAnswer::Answered {
+                answers: std::iter::once(("用哪个方案？".to_owned(), "A 方案".to_owned()))
+                    .collect(),
+                annotations: std::collections::BTreeMap::new(),
+                response: None,
+                follow_up: false,
+                afk_timeout_ms: None,
+            })),
+        );
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(None, None, Some("decline"), None),
+                PermissionMode::Default,
+            ),
+            Ok(Answer::Question(QuestionAnswer::Declined)),
+        );
+        // 既无 content.answers 也非 decline：拒绝，不伪造 Declined（宿主实现错误要暴露出来）。
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(Some("allowOnce"), None, None, None),
+                PermissionMode::Default,
+            ),
+            Err(Refused::BadAnswer(
+                "question answer needs content.answers or action=decline",
+            )),
+        );
+        // content 有但 answers 值不是字符串：按形状错误拒绝。
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(None, None, None, Some(json!({"answers": {"题": 1}}))),
+                PermissionMode::Default,
+            ),
+            Err(Refused::BadAnswer("content.answers values must be strings")),
+        );
+    }
+
+    #[test]
+    fn a_plan_approval_approves_or_falls_back_to_keep_planning() {
+        let request = plan_approval();
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(Some("approve"), None, None, None),
+                PermissionMode::AcceptEdits,
+            ),
+            Ok(Answer::PlanApproval(PlanApprovalAnswer::Approve {
+                mode: PermissionMode::AcceptEdits,
+            })),
+        );
+        // 未知 optionId 宽进为退回（宿主新增枚举不炸会话）。
+        assert_eq!(
+            answer_for(
+                Some(&request),
+                &answer(Some("somethingNew"), Some(" 补一点 "), None, None),
+                PermissionMode::Default,
+            ),
+            Ok(Answer::PlanApproval(PlanApprovalAnswer::KeepPlanning {
+                feedback: Some("补一点".into()),
+            })),
+        );
+    }
 }
