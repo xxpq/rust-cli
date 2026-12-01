@@ -119,6 +119,8 @@ pub(crate) struct CliInputs {
     pub(crate) append_system_prompt: PromptFlags,
     pub(crate) add_dirs: Vec<String>,
     pub(crate) settings: Option<String>,
+    /// `--enable-subagent`：启用子代理功能（默认禁用）。
+    pub(crate) enable_subagent: bool,
 }
 
 impl CliInputs {
@@ -138,6 +140,7 @@ impl CliInputs {
             append_system_prompt: invocation.append_system_prompt.clone(),
             add_dirs: invocation.add_dirs.clone(),
             settings: invocation.settings.clone(),
+            enable_subagent: invocation.enable_subagent,
         }
     }
 }
@@ -232,6 +235,7 @@ impl Controller {
 
     /// 交互界面：后台连机器（不挡启动）、生成标题。
     pub(crate) fn tui(cli: CliInputs) -> Self {
+        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
         Self {
             surface: Surface::Interactive,
             titles: true,
@@ -247,7 +251,7 @@ impl Controller {
             hosted: None,
             todo_tools_opt_in: false,
             on_ca_unreadable: setup::OnCaUnreadable::Exit,
-            fork_subagent: None,
+            fork_subagent,
             // 用户决定（2026-11-11）：只有 macOS 的钥匙串读别的程序建的条目时会弹框问用户
             keychain_notice: cfg!(target_os = "macos")
                 .then(|| Arc::new(keys::KeychainNotice::default())),
@@ -265,6 +269,7 @@ impl Controller {
     /// `-p`：只在测试变量下连机器，而且同步连完（remote-exec.md §20.10）。
     pub(crate) fn print(cli: CliInputs, hooks: &TestHooks) -> Self {
         let declared = hooks.assume.loopback_machines || hooks.assume.ssh_machines;
+        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
         Self {
             surface: Surface::Print,
             titles: false,
@@ -284,7 +289,7 @@ impl Controller {
             hosted: None,
             todo_tools_opt_in: false,
             on_ca_unreadable: setup::OnCaUnreadable::Exit,
-            fork_subagent: None,
+            fork_subagent,
             keychain_notice: None,
             frontend: FrontendTraits::default(),
             app: AppFrontend::Absent,
@@ -340,6 +345,7 @@ impl Controller {
     /// 机器、不登记跨会话通信、不生成标题；部署配置、出口、PG 连接池与 provider 配置由宿主给。
     #[cfg(feature = "cloud")]
     pub(crate) fn serve(cli: CliInputs, hosted: Hosted) -> Self {
+        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
         Self {
             surface: Surface::Print,
             titles: false,
@@ -356,7 +362,7 @@ impl Controller {
             todo_tools_opt_in: false,
             // 出口由宿主给（`Hosted::egress`），不读 `ZCODE_AGENT_CA_CERT`：这一项不起作用，取 `-p` 的值。
             on_ca_unreadable: setup::OnCaUnreadable::Exit,
-            fork_subagent: None,
+            fork_subagent,
             keychain_notice: None,
             frontend: FrontendTraits::default(),
             app: AppFrontend::Absent,

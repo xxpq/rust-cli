@@ -51,6 +51,10 @@ pub(crate) const OPTIONS: &[HelpItem] = &[
         "Effort level for the current session (low, medium, high, xhigh, max)",
     ),
     item(
+        "--enable-subagent",
+        "Enable subagent functionality (default: disabled)",
+    ),
+    item(
         "--fork-session",
         "When resuming, create a new session ID instead of reusing the original (use with --resume or --continue)",
     ),

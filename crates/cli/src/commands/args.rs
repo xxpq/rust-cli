@@ -63,6 +63,8 @@ pub(crate) struct Invocation {
     pub(crate) resume_pick: bool,
     /// `--fork-session`：与 `-c` / `-r` 一起用，打开后先 fork；单独使用时为 false（忽略它）。
     pub(crate) fork_session: bool,
+    /// `--enable-subagent`：启用子代理功能（默认禁用）。
+    pub(crate) enable_subagent: bool,
     /// `--system-prompt` / `--system-prompt-file`（cli-args.md §4）。
     pub(crate) system_prompt: PromptFlags,
     /// `--append-system-prompt` / `--append-system-prompt-file`。
@@ -94,6 +96,7 @@ impl Default for Invocation {
             plugin_dirs: Vec::new(),
             resume_pick: false,
             fork_session: false,
+            enable_subagent: false,
             system_prompt: PromptFlags::default(),
             append_system_prompt: PromptFlags::default(),
             add_dirs: Vec::new(),
@@ -114,6 +117,7 @@ enum Key {
     Continue,
     Disallowed,
     Effort,
+    EnableSubagent,
     ForkSession,
     IncludePartialMessages,
     InputFormat,
@@ -202,6 +206,13 @@ const SPECS: &[OptionSpec<Key>] = &[
         None,
         &["--effort"],
         Arity::Required,
+    ),
+    spec(
+        Key::EnableSubagent,
+        "--enable-subagent",
+        None,
+        &["--enable-subagent"],
+        Arity::Flag,
     ),
     spec(
         Key::ForkSession,
@@ -505,6 +516,7 @@ fn apply(
         Key::SystemPromptFile => invocation.system_prompt.file = Some(text()),
         Key::Continue => *continued = true,
         Key::Resume => *resume = Some(value.map(str::to_owned)),
+        Key::EnableSubagent => invocation.enable_subagent = true,
         Key::ForkSession => invocation.fork_session = true,
         // 不认识的值不报错：记下警告，按缺省档位（后给的覆盖先给的）。
         Key::Effort => match effort::parse(&text()) {
