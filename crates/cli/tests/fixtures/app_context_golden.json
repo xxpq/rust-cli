@@ -14,7 +14,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces ZCode's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a AGENTS.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: ZCode <noreply@z.ai>\n- End pull request descriptions with:\n🤖 Generated with [ZCode](https://zcode.z.ai)\n</system-reminder>\n"
+                  "text": "<system-reminder>\nAttribution for git commits and pull requests you create from here on (this replaces ZCode's own earlier attribution guidance, such as a previous copy of this reminder; the user's own instructions about these lines, such as a AGENTS.md or memory rule, take precedence over this reminder, but do not add attribution lines this reminder leaves out):\n- End git commit messages with:\nCo-Authored-By: Heart x PlayCode <heart@playcode.chat>\n- End pull request descriptions with:\n🤖 Generated with [ZCode](https://playcode.chat)\n</system-reminder>\n"
                 },
                 {
                   "type": "text",
