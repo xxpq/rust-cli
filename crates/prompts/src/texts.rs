@@ -107,6 +107,8 @@ texts! {
     git_status_truncated => "context/git_status_truncated",
     // 计划模式（context.md §13，工作线 L11c）。
     plan_mode_full => "context/plan_mode_full",
+    // 子代理关着时的计划模式（agents.md §8.3）：不说要派生 Explore / Plan agent。
+    plan_mode_no_subagents => "context/plan_mode_no_subagents",
     plan_mode_file_new => "context/plan_mode_file_new",
     plan_mode_file_exists => "context/plan_mode_file_exists",
     plan_mode_sparse => "context/plan_mode_sparse",

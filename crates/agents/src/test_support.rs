@@ -555,6 +555,7 @@ pub(crate) fn with_machines(
         &[],
         Arc::new(FixedClock(1_000)),
         (Some(machines), None),
+        true,
     )
 }
 
@@ -574,6 +575,7 @@ fn built_with(
         hidden,
         clock,
         (None, None),
+        true,
     )
 }
 
@@ -587,6 +589,7 @@ pub(crate) fn launching(launch: SubagentLaunch) -> Harness {
         &[],
         Arc::new(FixedClock(1_000)),
         (None, None),
+        true,
     )
 }
 
@@ -601,9 +604,28 @@ pub(crate) fn with_levels(levels: &[&str]) -> Harness {
         &[],
         Arc::new(FixedClock(1_000)),
         (None, Some(levels)),
+        true,
     )
 }
 
+/// 子代理关着时的 harness（agents.md §8.3）：agent 目录关着，Agent 工具不注册。
+pub(crate) fn without_subagents() -> Harness {
+    built_full(
+        None,
+        (true, SubagentLaunch::default()),
+        machine(Arc::new(UnusedEnvironment)),
+        no_peers(),
+        &[],
+        Arc::new(FixedClock(1_000)),
+        (None, None),
+        false,
+    )
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "测试替身的每一项输入都是一个独立维度（门、存活、机器、同伴、层级、时钟、子代理总闸）"
+)]
 fn built_full(
     gate: Option<Gate>,
     (keep_alive, launch): (bool, SubagentLaunch),
@@ -615,6 +637,7 @@ fn built_full(
         Option<Arc<dyn rust_cli_kernel_api::env_registry::EnvironmentRegistry>>,
         Option<Vec<String>>,
     ),
+    subagents: bool,
 ) -> Harness {
     let scope = TaskScope::root("agents-test", |_| {});
     let store = Arc::new(MemoryStore::default());
@@ -646,10 +669,10 @@ fn built_full(
                 rust_cli_kernel_api::testing::controller_services(Arc::new(UnusedEnvironment)),
             ))
         }),
-        catalog: Arc::new(crate::AgentCatalog::new(
-            Arc::new(UnusedEnvironment),
-            Arc::new(UnusedEnvironment),
-        )),
+        catalog: Arc::new(
+            crate::AgentCatalog::new(Arc::new(UnusedEnvironment), Arc::new(UnusedEnvironment))
+                .with_enabled(subagents),
+        ),
         tasks: tasks.clone() as Arc<dyn TaskListStore>,
         queries: Arc::new(queries),
         context: Arc::new(FixedContext(Vec::new())),

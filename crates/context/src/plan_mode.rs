@@ -17,6 +17,7 @@ use rust_cli_prompts::texts::{self, render};
 use serde_json::{Value, json};
 
 use crate::PromptAssembler;
+use crate::system::AGENT_TOOL;
 
 /// 来源（attachment type）。
 pub(crate) const PLAN_MODE: &str = "plan_mode";
@@ -99,8 +100,8 @@ pub(crate) fn due(history: &[Message], mode: PermissionMode, flags: PlanModeFlag
     }
 }
 
-/// `plan_mode` 的文本：子代理、简略、完整。
-fn reminder(full: bool, subagent: bool, path: &str, exists: bool) -> String {
+/// `plan_mode` 的文本：子代理、简略、完整。`subagents`：这一步有没有 Agent 工具（关着时不说要派生 agent）。
+fn reminder(full: bool, subagent: bool, subagents: bool, path: &str, exists: bool) -> String {
     let info =
         |new: &str, existing: &str| render(if exists { existing } else { new }, &[("path", path)]);
     if subagent {
@@ -114,7 +115,15 @@ fn reminder(full: bool, subagent: bool, path: &str, exists: bool) -> String {
         return render(texts::plan_mode_sparse(), &[("path", path)]);
     }
     let info = info(texts::plan_mode_file_new(), texts::plan_mode_file_exists());
-    render(texts::plan_mode_full(), &[("plan_file_info", &info)])
+    // 子代理关着时（agents.md §8.3）：完整提醒不说要派生 Explore / Plan agent —— 模型调不到那个工具，
+    // 提示词不该教它去调（与 agent 清单同一套判据：这一步有没有 Agent 工具）。
+    if subagents {
+        return render(texts::plan_mode_full(), &[("plan_file_info", &info)]);
+    }
+    render(
+        texts::plan_mode_no_subagents(),
+        &[("plan_file_info", &info)],
+    )
 }
 
 fn exit_text(path: &str, exists: bool) -> String {
@@ -168,7 +177,13 @@ impl PromptAssembler {
             "planFilePath": path,
             "planExists": exists,
         });
-        let text = reminder(true, subagent, path, exists);
+        let text = reminder(
+            true,
+            subagent,
+            request.tool_names.iter().any(|tool| tool == AGENT_TOOL),
+            path,
+            exists,
+        );
         Some(self.attachment(PLAN_MODE, (text, data)))
     }
 
@@ -205,7 +220,13 @@ impl PromptAssembler {
                     "planFilePath": path,
                     "planExists": exists,
                 });
-                let text = reminder(full, subagent, path, exists);
+                let text = reminder(
+                    full,
+                    subagent,
+                    request.tool_names.iter().any(|tool| tool == AGENT_TOOL),
+                    path,
+                    exists,
+                );
                 out.push(self.attachment(PLAN_MODE, (text, data)));
                 out
             }

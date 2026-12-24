@@ -120,12 +120,23 @@ pub struct Limits {
     pub fork_subagent: Option<bool>,
     /// `ZCODE_SUBAGENT_BACKGROUND`（agents.md §8.2.2）：模型没给 `run_in_background` 时子代理在后台还是前台。
     pub subagent_launch: SubagentLaunch,
+    /// 子代理的总闸（agents.md §8.3）：Some(false) 关（Agent 工具不注册、agent 清单不下发，模型派生不出任何
+    /// 子会话），Some(true) 开，None 按内核缺省（开；命令行入口一律给显式值，缺省关）。
+    pub subagents: Option<bool>,
     /// 回合被停止或失败之后扣住排队的输入（session-lifecycle.md §10.6，02 §11 C2：App 照 Node）：v5 前端打开；TUI 与
     /// `-p` 关着，停止之后照旧自动开下一条。
     pub hold_queue: bool,
     /// 主线程请求接着已定前缀组装（request-prefix.md §2）：产品的入口打开（模型端口是 model 的 `ProviderModel`，它认前缀计划）；
     /// 缺省关，内核的单测与测试替身看到的仍是整段消息。
     pub request_prefix: bool,
+}
+
+impl Limits {
+    /// 子代理总闸的最终值（agents.md §8.3）：没表态（None）时按内核缺省开——命令行入口一律给显式值，
+    /// 缺省关；内嵌用法与内核自测仍照旧有子代理。
+    pub fn subagents_enabled(&self) -> bool {
+        self.subagents.unwrap_or(true)
+    }
 }
 
 pub struct LocalKernel {
@@ -258,9 +269,11 @@ impl LocalKernel {
             (&extensions, traits, &defaults),
         );
         // agent 清单（context）与 Agent 工具共用一个目录：插件 agent 设置一次，两处同时看到（L12）。
+        // 子代理的总闸（agents.md §8.3）：关着时目录是空的 —— 清单不下发，Agent 工具也不注册。
         let agent_catalog = Arc::new(
             AgentCatalog::new(machine.info().clone(), machine.files().clone())
-                .with_plugins(plugin_agents),
+                .with_plugins(plugin_agents)
+                .with_enabled(defaults.limits.subagents_enabled()),
         );
         let assembler = assemble::context(
             &ports,

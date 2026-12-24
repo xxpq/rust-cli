@@ -95,6 +95,8 @@ fn terminal_bench_command_line_streams_events() {
             "stream-json",
             "-p",
             "Read a.txt and finish.",
+            // Agent 工具缺省不注册（agents.md §8.3）：要它出现在 init 的工具清单里（写成旧名 `Task`），显式打开。
+            "--enable-subagent",
             "--allowedTools",
             "Bash",
             "Edit",

@@ -95,7 +95,8 @@ fn request(mode: PermissionMode, agent: Option<&str>) -> ContextRequest {
     };
     ContextRequest {
         agent: agent.map(AgentId::new),
-        tool_names: ["Bash", "Skill"].map(str::to_owned).to_vec(),
+        // Agent 工具在（子代理开着）：完整提醒照旧说派生 Explore / Plan agent。
+        tool_names: ["Bash", "Skill", "Agent"].map(str::to_owned).to_vec(),
         ..ContextRequest::new(
             SessionId::new(session),
             WorkspaceRef {
@@ -106,6 +107,14 @@ fn request(mode: PermissionMode, agent: Option<&str>) -> ContextRequest {
             mode,
             ModelSelection::new("p".to_owned(), rust_cli_base::models::GLM_5_3.to_owned()),
         )
+    }
+}
+
+/// 同 [`request`]，但这一步没有 Agent 工具（子代理的总闸关着，agents.md §8.3）。
+fn request_without_agent(mode: PermissionMode) -> ContextRequest {
+    ContextRequest {
+        tool_names: ["Bash", "Skill"].map(str::to_owned).to_vec(),
+        ..request(mode, None)
     }
 }
 
@@ -330,4 +339,45 @@ async fn compaction_attaches_a_full_plan_reminder_in_plan_mode() {
             .iter()
             .all(|item| !item.source.starts_with("plan_mode"))
     );
+}
+
+/// 子代理关着时（agents.md §8.3）：完整提醒不说要派生 Explore / Plan agent —— 模型调不到那个工具，
+/// 提示词不该教它去调。
+#[tokio::test]
+async fn the_full_reminder_does_not_ask_for_agents_when_the_subagents_are_off() {
+    let found = plan_attachments(
+        &assembler(Some("/Users/dev"), None),
+        request_without_agent(PermissionMode::Plan),
+        &[human()],
+    )
+    .await;
+    assert_eq!(sources(&found), [PLAN_MODE]);
+    let text = &found[0].text;
+    assert!(
+        text.contains("Subagents are not available in this session"),
+        "{text}"
+    );
+    assert!(!text.contains("Explore agent"), "{text}");
+    assert!(!text.contains("Plan agent"), "{text}");
+    assert!(!text.contains("Launch up to"), "{text}");
+    // 其余的流程照旧（阶段与收尾）。
+    assert!(
+        text.contains("### Phase 1: Initial Understanding"),
+        "{text}"
+    );
+    assert!(text.contains("### Phase 5: Call ExitPlanMode"), "{text}");
+    assert!(
+        text.ends_with("before implementation begins.\n</system-reminder>"),
+        "{text}"
+    );
+
+    // 子代理开着时，完整提醒照旧说派生 Explore / Plan agent。
+    let found = plan_attachments(
+        &assembler(Some("/Users/dev"), None),
+        request(PermissionMode::Plan, None),
+        &[human()],
+    )
+    .await;
+    assert!(found[0].text.contains("Explore agent"), "{}", found[0].text);
+    assert!(found[0].text.contains("Plan agent"), "{}", found[0].text);
 }

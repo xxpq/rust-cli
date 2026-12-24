@@ -197,7 +197,14 @@ async fn a_subagent_starts_in_the_directory_the_parent_was_in() {
         sse::text_reply("after tools"),
     ]);
     let output = rust_cli_proc::std_command(env!("CARGO_BIN_EXE_zcode-rs"))
-        .args(["-p", "go", "--permission-mode", "bypassPermissions"])
+        .args([
+            "-p",
+            "go",
+            "--permission-mode",
+            "bypassPermissions",
+            // 子代理缺省不派生（agents.md §8.3）：这个用例要的就是子代理，显式打开。
+            "--enable-subagent",
+        ])
         .current_dir(&work)
         .env_clear()
         .env("HOME", &home)

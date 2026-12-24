@@ -355,8 +355,9 @@ pub(crate) fn agents(
             // 修复线 F67：交互界面里后台子代理也能询问（agents.md §4.1.1）。
             background_prompts: traits.interactive,
             // 修复线 L-A：交互会话缺省打开 fork 子代理，`-p` 关；环境变量可以改（agents.md §8.1.1）。App 的组装给定了
-            // 关（agents.md §8.2.1）。
-            fork: defaults.limits.fork_subagent.unwrap_or(traits.interactive),
+            // 关（agents.md §8.2.1）。子代理的总闸关着时 fork 一并不生效（agents.md §8.3）。
+            fork: defaults.limits.subagents_enabled()
+                && defaults.limits.fork_subagent.unwrap_or(traits.interactive),
             launch: defaults.limits.subagent_launch,
         },
     )

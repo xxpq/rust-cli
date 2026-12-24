@@ -142,6 +142,9 @@ pub mod env {
     pub const ZCODE_FORK_SUBAGENT: &str = "ZCODE_FORK_SUBAGENT";
     /// 子代理缺省在后台还是前台（agents.md §8.2.2）。
     pub const ZCODE_SUBAGENT_BACKGROUND: &str = "ZCODE_SUBAGENT_BACKGROUND";
+    /// 子代理的总闸：真值打开子代理（Agent 工具与 agent 清单），假值关掉；没设时由入口的缺省决定
+    /// （命令行入口缺省关，agents.md §8.3）。
+    pub const ZCODE_ENABLE_SUBAGENT: &str = "ZCODE_ENABLE_SUBAGENT";
     pub const IS_SANDBOX: &str = "IS_SANDBOX";
     pub const ZCODE_ENABLE_TASKS: &str = "ZCODE_ENABLE_TASKS";
     pub const ZCODE_ENABLE_TODO_TOOLS: &str = "ZCODE_ENABLE_TODO_TOOLS";

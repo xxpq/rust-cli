@@ -166,10 +166,6 @@
       },
       {
         "type": "text",
-        "text": "<system-reminder>Available agent types for the Agent tool:"
-      },
-      {
-        "type": "text",
         "text": "<system-reminder>The following skills are available for use with the Skill tool:"
       },
       {

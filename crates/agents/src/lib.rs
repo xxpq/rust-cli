@@ -253,6 +253,9 @@ pub struct Agents {
 
 impl Agents {
     pub fn new(ports: AgentsPorts, base: Arc<dyn ToolRegistry>, config: AgentsConfig) -> Self {
+        // 子代理的总闸（agents.md §8.3）：agent 目录关着时 Agent 工具不注册 —— 模型调不到它，派生不出任何
+        // 子会话。目录是唯一事实源：开着时目录里有 agent 类型，关着时是空的，Agent 工具也没有可解析的类型。
+        let subagents = ports.catalog.enabled();
         let live = Arc::new(Live::new(ports.clock.clone()));
         let registry = Arc::new_cyclic(|registry: &Weak<AgentRegistry>| {
             let hub = Hub::default();
@@ -270,7 +273,10 @@ impl Agents {
                 launch: config.launch,
                 registry: registry.clone(),
             });
-            let mut own: Vec<Arc<dyn Tool>> = vec![Arc::new(AgentTool { core: core.clone() })];
+            let mut own: Vec<Arc<dyn Tool>> = Vec::new();
+            if subagents {
+                own.push(Arc::new(AgentTool { core: core.clone() }));
+            }
             own.extend(messaging::tools(&core));
             if !matches!(config.task_tools, TaskTools::Off) {
                 own.extend(tasks::tools(&core, &config.task_tools));

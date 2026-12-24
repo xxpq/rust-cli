@@ -63,7 +63,7 @@ pub(crate) struct Invocation {
     pub(crate) resume_pick: bool,
     /// `--fork-session`：与 `-c` / `-r` 一起用，打开后先 fork；单独使用时为 false（忽略它）。
     pub(crate) fork_session: bool,
-    /// `--enable-subagent`：启用子代理功能（默认禁用）。
+    /// `--enable-subagent`：启用子代理（Agent 工具与 agent 清单）；默认禁用（agents.md §8.3）。
     pub(crate) enable_subagent: bool,
     /// `--system-prompt` / `--system-prompt-file`（cli-args.md §4）。
     pub(crate) system_prompt: PromptFlags,

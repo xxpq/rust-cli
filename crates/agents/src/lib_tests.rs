@@ -781,3 +781,24 @@ async fn launches_and_resumes_report_the_background_work() {
     assert_eq!(BackgroundChange::of(&resumed), expected);
     gate.notify_one();
 }
+
+/// 子代理的总闸关着时（agents.md §8.3）：Agent 工具不进注册表 —— 模型调不到它，派生不出任何子会话
+/// （Explore / Plan / general-purpose / fork / 自定义 agent 全禁）。
+#[tokio::test]
+async fn the_agent_tool_is_not_registered_when_the_subagents_are_off() {
+    let off = crate::test_support::without_subagents();
+    assert!(off.agents.registry().find("Agent").is_none());
+    assert!(
+        !off.agents
+            .registry()
+            .tools()
+            .iter()
+            .any(|tool| tool.name() == "Agent")
+    );
+    // 别的工具照旧在（任务板与同伴通信不是子代理）。
+    assert!(off.agents.registry().find("TaskStop").is_some());
+
+    // 开着的时候它在（同一份装配的另一头）。
+    let on = harness(None);
+    assert!(on.agents.registry().find("Agent").is_some());
+}

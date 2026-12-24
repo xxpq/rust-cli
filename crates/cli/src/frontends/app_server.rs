@@ -54,6 +54,8 @@ pub(crate) struct Parsed {
     pub(crate) protocol: Protocol,
     /// `--frontend`（context.md §15.5）：Host 声明的前端能力；没给时全关。
     pub(crate) frontend: Vec<super::app::Declared>,
+    /// `--enable-subagent`：显式打开子代理（Agent 工具与 agent 清单）；缺省关（agents.md §8.3）。
+    pub(crate) enable_subagent: bool,
 }
 
 /// 一个带值的选项：`--name value` 或 `--name=value`。
@@ -75,7 +77,7 @@ fn option_value<'a>(
         .map(|value| Ok(value.to_owned()))
 }
 
-/// `app-server` 子命令；不是它时为 None。认 `--stdio`、`--surface`、`--protocol`、`--frontend`。
+/// `app-server` 子命令；不是它时为 None。认 `--stdio`、`--surface`、`--protocol`、`--frontend`、`--enable-subagent`。
 /// 以前的 `--expect-build` 删了（2026-11-05）：两端是否同包改由握手里的契约指纹判定（docs/zcode-protocol-v5/03 §3.7）。
 pub(crate) fn parse(args: &[String]) -> Option<Result<Parsed, String>> {
     let (first, rest) = args.split_first()?;
@@ -88,6 +90,8 @@ pub(crate) fn parse(args: &[String]) -> Option<Result<Parsed, String>> {
     while let Some(arg) = rest.next() {
         if arg == "--stdio" {
             stdio = true;
+        } else if arg == "--enable-subagent" {
+            parsed.enable_subagent = true;
         } else if let Some(value) = option_value(arg, "--surface", &mut rest) {
             match value {
                 Ok(value) => parsed.surface = Some(value),
@@ -146,7 +150,14 @@ pub(crate) async fn run(parsed: Parsed) -> Result<u8> {
     let (peer, writer) =
         connection::start(tokio::io::stdout(), &scope.spawner(), Options::default());
     let context = Arc::new(Context::new(peer, run.clock.clone()));
-    let result = serve(&run, context, scope.spawner(), frontend).await;
+    let result = serve(
+        &run,
+        context,
+        scope.spawner(),
+        frontend,
+        parsed.enable_subagent,
+    )
+    .await;
     // 写者写完队列里剩下的帧再退出。
     drop(writer);
     let _ = scope.close(SCOPE_CLOSE_GRACE).await;
@@ -161,6 +172,7 @@ async fn serve(
         rust_cli_kernel_api::session_prompt::FrontendTraits,
         AppFrontend,
     ),
+    enable_subagent: bool,
 ) -> Result<()> {
     let ControllerRun {
         facts,
@@ -176,6 +188,7 @@ async fn serve(
         Arc::new(HostHeaders::new(context.clone())),
         None,
         (traits, app, McpClientTraits::default()),
+        enable_subagent,
     );
     let opened = assemble::open(&spec, facts, (paths, clock)).await?;
     // 修复（F133，modularity.md §7 的 P5）：以前 ID 取读配置之前的缺省库路径、在开端口之前就报 `checking`，配置或环境变量

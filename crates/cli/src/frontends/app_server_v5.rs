@@ -72,7 +72,7 @@ pub(crate) async fn run(parsed: Parsed) -> Result<u8> {
     let input = tokio::io::BufReader::new(tokio::io::stdin());
     let result = {
         let reading = connection::serve_in_order(input, peer, intake, options);
-        let assembly = assemble_into(&run, &handle, (frontend, &plugins));
+        let assembly = assemble_into(&run, &handle, (frontend, &plugins), parsed.enable_subagent);
         tokio::pin!(reading, assembly);
         let mut assembled = false;
         // 读循环与组装同时进行：握手不等组装。对端关掉输入（或帧坏了）、收到退出信号时结束（Host 回收整棵进程树）。
@@ -106,8 +106,9 @@ async fn assemble_into(
         ),
         &AppPlugins,
     ),
+    enable_subagent: bool,
 ) {
-    if let Err(error) = assemble(run, handle, parts).await {
+    if let Err(error) = assemble(run, handle, parts, enable_subagent).await {
         tracing::warn!(event = "app.assemble.failed", error = %error, "assembling the process-level parts failed");
     }
 }
@@ -122,6 +123,7 @@ async fn assemble(
         ),
         &AppPlugins,
     ),
+    enable_subagent: bool,
 ) -> Result<()> {
     let ControllerRun {
         facts,
@@ -139,6 +141,7 @@ async fn assemble(
         handle.credentials(clock.clone()),
         Some(handle.accounts()),
         (traits, app, MCP_CLIENT),
+        enable_subagent,
     )
     .with_mcp_cipher(handle.cipher());
     let opened = match assemble::open(&spec, facts, (paths, clock)).await {

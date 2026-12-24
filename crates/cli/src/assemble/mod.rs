@@ -235,7 +235,11 @@ impl Controller {
 
     /// 交互界面：后台连机器（不挡启动）、生成标题。
     pub(crate) fn tui(cli: CliInputs) -> Self {
-        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
+        let fork_subagent = if cli.enable_subagent {
+            Some(true)
+        } else {
+            None
+        };
         Self {
             surface: Surface::Interactive,
             titles: true,
@@ -269,7 +273,11 @@ impl Controller {
     /// `-p`：只在测试变量下连机器，而且同步连完（remote-exec.md §20.10）。
     pub(crate) fn print(cli: CliInputs, hooks: &TestHooks) -> Self {
         let declared = hooks.assume.loopback_machines || hooks.assume.ssh_machines;
-        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
+        let fork_subagent = if cli.enable_subagent {
+            Some(true)
+        } else {
+            None
+        };
         Self {
             surface: Surface::Print,
             titles: false,
@@ -303,10 +311,12 @@ impl Controller {
     /// 下发的外部账号层（platform.md §12）；v4 的 App 没有，平台层照旧自己算。子代理照非交互的宿主：fork 缺省关
     /// （用户决定 2026-11-09，agents.md §8.2）。
     /// `mcp_client`：协议前端撑得起的服务器询问（v5 画表单与确认，v4 冻结、不声明；ext.md §3.13.1）。
+    /// `enable_subagent`：Host 显式给了 `--enable-subagent` 才开子代理；缺省关（agents.md §8.3）。
     pub(crate) fn app(
         headers: Arc<dyn HeaderSource>,
         accounts: Option<ExternalAccounts>,
         (frontend, app, mcp_client): (FrontendTraits, AppFrontend, McpClientTraits),
+        enable_subagent: bool,
     ) -> Self {
         Self {
             surface: Surface::Interactive,
@@ -319,7 +329,11 @@ impl Controller {
             accounts,
             root_bypass: RootBypass::Allow,
             wait_model: true,
-            cli: CliInputs::default(),
+            // App 的子代理总闸（agents.md §8.3）：缺省关，Host 显式给了 `--enable-subagent` 才开。
+            cli: CliInputs {
+                enable_subagent,
+                ..CliInputs::default()
+            },
             shared_workspaces: true,
             hosted: None,
             // 用户决定（2026-10-17）：App 里用 Task v2、清单给 App 显示。以前 App 不给 opt-in，GLM 等有卡片的模型下没有任何待办工具
@@ -345,7 +359,11 @@ impl Controller {
     /// 机器、不登记跨会话通信、不生成标题；部署配置、出口、PG 连接池与 provider 配置由宿主给。
     #[cfg(feature = "cloud")]
     pub(crate) fn serve(cli: CliInputs, hosted: Hosted) -> Self {
-        let fork_subagent = if cli.enable_subagent { Some(true) } else { None };
+        let fork_subagent = if cli.enable_subagent {
+            Some(true)
+        } else {
+            None
+        };
         Self {
             surface: Surface::Print,
             titles: false,
@@ -748,6 +766,9 @@ pub(crate) fn defaults(
     let mut limits = limits::limits(env, facts.controller.max_output_tokens);
     // fork 的缺省：变量设了以它为准，没设用规格的（App 关，agents.md §8.2.1）
     limits.fork_subagent = limits.fork_subagent.or(spec.fork_subagent);
+    // 子代理的总闸（agents.md §8.3）：命令行入口缺省关（Agent 工具不注册、agent 清单不下发）；`--enable-subagent`
+    // 或环境变量 `ZCODE_ENABLE_SUBAGENT` 打开。命令行优先于环境变量。
+    limits.subagents = Some(limits.subagents.unwrap_or(false) || cli.enable_subagent);
     Defaults {
         selection: selection.clone(),
         mode,

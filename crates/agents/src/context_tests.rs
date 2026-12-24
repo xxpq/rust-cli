@@ -90,3 +90,41 @@ async fn both_groups_and_the_announcements_come_from_the_inner_builder() {
     assert_eq!(built.system[0].text, "Agent prompt.");
     assert_eq!(built.attachments[0].source, "date");
 }
+
+/// 子代理的总闸关着时（agents.md §8.3）：agent 目录是空的 —— 主线程的清单里没有 `- Explore: …` 这一行，
+/// 用户级与项目级的 agent 文件也不读。
+#[tokio::test]
+async fn the_catalog_is_empty_when_the_subagents_are_off() {
+    use rust_cli_kernel_api::listing::ListingSource;
+
+    let catalog = crate::AgentCatalog::new(
+        Arc::new(rust_cli_kernel_api::testing::UnusedEnvironment),
+        Arc::new(rust_cli_kernel_api::testing::UnusedEnvironment),
+    )
+    .with_enabled(false);
+    assert!(!catalog.enabled());
+    assert!(
+        catalog
+            .definitions(&crate::test_support::workspace(), &[])
+            .await
+            .is_empty()
+    );
+    let listings = catalog.listings(&request()).await.unwrap();
+    assert!(listings.agents.is_empty(), "{listings:?}");
+
+    // 开着的时候目录里有内置的 agent 类型（清单行逐字照旧）。
+    let catalog = crate::AgentCatalog::new(
+        Arc::new(rust_cli_kernel_api::testing::UnusedEnvironment),
+        Arc::new(rust_cli_kernel_api::testing::UnusedEnvironment),
+    );
+    assert!(catalog.enabled());
+    let definitions = catalog
+        .definitions(&crate::test_support::workspace(), &[])
+        .await;
+    assert!(
+        definitions
+            .iter()
+            .any(|definition| definition.agent_type == "Explore"),
+        "{definitions:?}"
+    );
+}

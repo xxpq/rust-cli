@@ -119,3 +119,29 @@ fn the_database_id_hides_the_path_and_is_stable_in_a_process() {
     assert!(!id.contains("Users"));
     assert!(id.len() <= 128);
 }
+
+/// `--enable-subagent`（agents.md §8.3）：Host 显式打开子代理；缺省关（没有这个参数时是关的）。
+#[test]
+fn the_enable_subagent_flag_is_recognized() {
+    assert_eq!(
+        parse(&args("app-server --stdio --enable-subagent")),
+        Some(Ok(Parsed {
+            enable_subagent: true,
+            ..Parsed::default()
+        }))
+    );
+    assert_eq!(
+        parse(&args("app-server --stdio --protocol v5 --enable-subagent")),
+        Some(Ok(Parsed {
+            protocol: Protocol::V5,
+            enable_subagent: true,
+            ..Parsed::default()
+        }))
+    );
+    // 缺省关。
+    assert_eq!(
+        parse(&args("app-server --stdio")),
+        Some(Ok(Parsed::default()))
+    );
+    assert!(!Parsed::default().enable_subagent);
+}

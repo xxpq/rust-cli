@@ -196,6 +196,8 @@ pub(crate) fn limits(env: &EnvSnapshot, max_output_tokens: Option<u32>) -> Limit
         bash: bash(env),
         fork_subagent: fork_subagent(env),
         subagent_launch: subagent_launch(env),
+        // 子代理的总闸（agents.md §8.3）：变量没设时由入口的缺省决定（命令行入口缺省关）。
+        subagents: subagents(env),
         // 停止或失败之后扣住排队的输入（session-lifecycle.md §10.6）：TUI、`-p` 与 v4 的 App 都不扣住；v5 前端在它的组装里
         // 打开（`WorkspaceKernels::holding_queue`，protocol-v5.md §15.5）。
         hold_queue: false,
@@ -216,6 +218,12 @@ pub(crate) fn subagent_launch(env: &EnvSnapshot) -> SubagentLaunch {
         Some(false) => SubagentLaunch::Foreground,
         Some(true) | None => SubagentLaunch::Background,
     }
+}
+
+/// `ZCODE_ENABLE_SUBAGENT`（agents.md §8.3）：子代理的总闸。真值打开，假值关掉；没设时由入口的缺省决定
+/// （命令行入口缺省关，见 [`crate::assemble::defaults`]）。
+pub(crate) fn subagents(env: &EnvSnapshot) -> Option<bool> {
+    switch(env, rust_cli_base::names::env::ZCODE_ENABLE_SUBAGENT)
 }
 
 /// 开关变量（真假值的写法同对照实现）：`1` / `true` / `yes` / `on` 为真，`0` / `false` / `no` / `off` 为假（去首尾空白、

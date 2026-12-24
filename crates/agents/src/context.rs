@@ -66,6 +66,8 @@ pub struct AgentCatalog {
     files: Arc<dyn Files>,
     /// 插件 agent 文件：内核构造时一次给（agents.md §3、ext.md §4.0），之后不变。
     plugins: Vec<PluginAgentFile>,
+    /// 子代理的总闸（agents.md §8.3）：关着时目录是空的 —— 清单不下发，agent 文件也不读。
+    enabled: bool,
 }
 
 impl AgentCatalog {
@@ -74,6 +76,7 @@ impl AgentCatalog {
             info,
             files,
             plugins: Vec::new(),
+            enabled: true,
         }
     }
 
@@ -82,13 +85,27 @@ impl AgentCatalog {
         Self { plugins, ..self }
     }
 
+    /// 子代理的总闸（agents.md §8.3）：关着时 [`AgentCatalog::definitions`] 一律为空，Agent 工具也不注册，
+    /// 模型派生不出任何子会话。
+    pub fn with_enabled(self, enabled: bool) -> Self {
+        Self { enabled, ..self }
+    }
+
+    /// 子代理开着吗（Agent 工具有没有注册看它）。
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// 当前可用的 agent 类型（`/context` 的自定义 agent 也用它，context-usage.md §3）。`additional` 是会话的附加工作目录
-    /// （session-dirs.md §3.3）。
+    /// （session-dirs.md §3.3）。子代理关着时是空的（也不读 agent 文件）。
     pub async fn definitions(
         &self,
         workspace: &WorkspaceRef,
         additional: &[EnvPath],
     ) -> Vec<AgentDefinition> {
+        if !self.enabled {
+            return Vec::new();
+        }
         let mut layers = vec![
             builtins(),
             plugin::load(self.files.as_ref(), workspace, &self.plugins).await,

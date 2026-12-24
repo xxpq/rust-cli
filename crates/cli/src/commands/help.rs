@@ -52,7 +52,7 @@ pub(crate) const OPTIONS: &[HelpItem] = &[
     ),
     item(
         "--enable-subagent",
-        "Enable subagent functionality (default: disabled)",
+        "Enable subagents (the Agent tool and the agent types); disabled by default",
     ),
     item(
         "--fork-session",

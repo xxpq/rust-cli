@@ -185,3 +185,24 @@ fn the_subagent_background_switch_only_turns_to_the_foreground_on_a_false_value(
     assert_eq!(fork_subagent(&env(&[(fork, "no")])), Some(false));
     assert_eq!(fork_subagent(&env(&[(fork, "maybe")])), None);
 }
+
+/// `ZCODE_ENABLE_SUBAGENT`（agents.md §8.3）：子代理的总闸。真值打开，假值关掉，没设时是 None（由入口的缺省决定：
+/// 命令行入口缺省关）。
+#[test]
+fn the_subagent_switch_reads_the_enable_variable() {
+    let name = rust_cli_base::names::env::ZCODE_ENABLE_SUBAGENT;
+    let read = |value: &str| subagents(&env(&[(name, value)]));
+    assert_eq!(subagents(&env(&[])), None);
+    assert_eq!(read("1"), Some(true));
+    assert_eq!(read(" On "), Some(true));
+    assert_eq!(read("TRUE"), Some(true));
+    assert_eq!(read("0"), Some(false));
+    assert_eq!(read("off"), Some(false));
+    assert_eq!(read("False\n"), Some(false));
+    assert_eq!(read("maybe"), None);
+    assert_eq!(read(""), None);
+    // 交给内核的开关里带着它。
+    assert_eq!(limits(&env(&[(name, "1")]), None).subagents, Some(true));
+    assert_eq!(limits(&env(&[(name, "0")]), None).subagents, Some(false));
+    assert_eq!(limits(&env(&[]), None).subagents, None);
+}
