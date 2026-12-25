@@ -72,6 +72,8 @@ pub(crate) enum SessionQuery {
     ToolOutput,
     /// 问题导航的目录（§73.5）。
     Prompts,
+    /// 上下文用量明细（`/context`，`session.contextUsage`）：经工作区内核读，不经投影。
+    ContextUsage,
 }
 
 impl SessionQuery {
@@ -86,6 +88,7 @@ impl SessionQuery {
             super::rewind::FILE_REWIND_PREVIEW => Some(Self::FileRewindPreview),
             TOOL_OUTPUT => Some(Self::ToolOutput),
             super::prompts::SESSION_PROMPTS => Some(Self::Prompts),
+            super::context_usage::SESSION_CONTEXT_USAGE => Some(Self::ContextUsage),
             _ => None,
         }
     }
@@ -101,6 +104,7 @@ impl SessionQuery {
             Self::FileRewindPreview => super::rewind::FILE_REWIND_PREVIEW,
             Self::ToolOutput => TOOL_OUTPUT,
             Self::Prompts => super::prompts::SESSION_PROMPTS,
+            Self::ContextUsage => super::context_usage::SESSION_CONTEXT_USAGE,
         }
     }
 }
@@ -119,6 +123,7 @@ pub(super) enum Request {
 enum Parsed {
     Request(Request),
     Prompts { before: Option<String> },
+    ContextUsage,
 }
 
 /// 同一步答的查询。
@@ -208,6 +213,7 @@ fn request(kind: SessionQuery, params: Value) -> Result<Parsed, Fault> {
                 before: params.before_id,
             });
         }
+        SessionQuery::ContextUsage => return Ok(Parsed::ContextUsage),
     }))
 }
 
@@ -506,6 +512,8 @@ impl Actor {
         let request = match request {
             // 目录只读库、不经投影（§73.5）：物化与否同一条路
             Parsed::Prompts { before } => return self.read_prompts(reply, key, sid, before),
+            // 上下文用量经工作区内核现算，不经投影：物化与否同一条路
+            Parsed::ContextUsage => return self.read_context_usage(reply, key, sid),
             Parsed::Request(request) => request,
         };
         if let Some(answered) =
