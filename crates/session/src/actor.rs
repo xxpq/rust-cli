@@ -251,6 +251,8 @@ pub(crate) struct Actor {
     /// 附加工作目录（docs/specs/rust-cli/session-dirs.md §1）：只在内存，只由 `dirs.rs` 的 `add_directory` 追加；主循环与工具经
     /// `RunView` 读它。
     pub(crate) additional_directories: Vec<rust_cli_kernel_api::env::EnvPath>,
+    /// 会话级环境变量（x-studio 池化经 `session.create.config.env` 注入）：只在内存；shell 工具经 `RunView` 读它。
+    pub(crate) session_env: std::collections::BTreeMap<String, String>,
     /// 宿主给的会话偏好（docs/specs/rust-cli/app-prefs.md §4.2）：起始状态里的，之后不变；每次运行的请求带一份副本。
     pub(crate) preferences: rust_cli_kernel_api::session_preferences::SessionPreferences,
     /// 会话钉住的模型可见输入（prompt_pin.rs，context.md §15.3）：只在压缩边界提交之后换；主循环经 `RunView` 读它。
@@ -398,6 +400,7 @@ impl Actor {
             mode_grant: None,
             plan_switch: None,
             additional_directories: state.additional_directories,
+            session_env: state.session_env,
             preferences: state.preferences,
             prompt: state.prompt,
             session_rules: state.session_rules,

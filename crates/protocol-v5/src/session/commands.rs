@@ -300,6 +300,50 @@ pub(crate) fn front_answer(
     })
 }
 
+/// `session.create` 的会话级运行上下文：`mcpServers`（node 配置形状、每项带 `name`）与
+/// `config.env`（字符串映射）。别的 `config` 键忽略（不透明字段，调用方自定义）。
+fn session_runtime_context(
+    create: &CommandSessionCreate,
+) -> Result<rust_cli_kernel_api::session_context::SessionRuntimeContext, Refused> {
+    let mcp_servers = create.mcp_servers.clone().unwrap_or_default();
+    for (index, server) in mcp_servers.iter().enumerate() {
+        let Some(object) = server.as_object() else {
+            return Err(invalid(
+                &format!("mcpServers[{index}]"),
+                "expected an object",
+            ));
+        };
+        let name = object.get("name").and_then(Value::as_str).unwrap_or("");
+        if name.trim().is_empty() {
+            return Err(invalid(
+                &format!("mcpServers[{index}].name"),
+                "expected a non-empty string",
+            ));
+        }
+    }
+    let mut env = std::collections::BTreeMap::new();
+    if let Some(config) = create.config.as_ref().and_then(Value::as_object)
+        && let Some(raw_env) = config.get("env")
+    {
+        let Some(map) = raw_env.as_object() else {
+            return Err(invalid("config.env", "expected an object"));
+        };
+        for (key, value) in map {
+            let Some(text) = value.as_str() else {
+                return Err(invalid(
+                    &format!("config.env.{key}"),
+                    "expected a string",
+                ));
+            };
+            env.insert(key.clone(), text.to_owned());
+        }
+    }
+    Ok(rust_cli_kernel_api::session_context::SessionRuntimeContext {
+        mcp_servers,
+        env,
+    })
+}
+
 pub(crate) fn accept(
     envelope: &CommandEnvelope,
     projection: Option<&Projection>,
@@ -326,6 +370,7 @@ pub(crate) fn accept(
             Some(CommandSessionCreatePersistence::Immediate) => Persistence::Immediate,
             _ => Persistence::Deferred,
         };
+        let context = session_runtime_context(&create)?;
         return Ok(Accepted {
             key,
             sid: create.session_id,
@@ -337,6 +382,7 @@ pub(crate) fn accept(
                     .into_iter()
                     .map(rust_cli_kernel_api::env::EnvPath::new)
                     .collect(),
+                context,
             },
         });
     }

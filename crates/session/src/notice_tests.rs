@@ -131,6 +131,8 @@ pub(crate) async fn session_on_machines(
             preferences: Default::default(),
             session_rules: Vec::new(),
             prompt: crate::PromptPin::created(Default::default()),
+        session_env: Default::default(),
+        session_mcp_servers: Vec::new(),
         },
         Opened::Loaded,
     )

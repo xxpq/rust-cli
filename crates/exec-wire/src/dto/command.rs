@@ -27,6 +27,9 @@ pub struct StartCommand {
     pub on_timeout: Option<TimeoutBackground>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub socket: Option<MonitorSocket>,
+    /// 命令额外的环境变量（`kernel-api StartCommand::env`）：会话级注入，加在白名单投影与推来的变量之后。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

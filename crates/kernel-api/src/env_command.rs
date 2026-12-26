@@ -35,6 +35,10 @@ pub struct StartCommand {
     pub sandbox: Option<SandboxPolicy>,
     #[serde(default)]
     pub kind: CommandKind,
+    /// 这条命令额外的环境变量（会话级的环境，例如 x-studio 池化的 `HEART_*`）：加在白名单投影与推来的变量之后，
+    /// 子进程环境里覆盖同名变量。空时不写出。
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
 }
 
 impl StartCommand {
@@ -50,6 +54,7 @@ impl StartCommand {
             cwd_scope: CwdScope::default(),
             sandbox: None,
             kind: CommandKind::default(),
+            env: BTreeMap::new(),
         }
     }
 }

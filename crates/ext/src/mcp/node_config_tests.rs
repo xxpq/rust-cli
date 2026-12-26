@@ -240,3 +240,37 @@ fn oauth_is_read_like_node_s_schema() {
         ]
     );
 }
+
+/// `session.create.mcpServers` 的数组形状（每项带 `name`）解析成会话级服务器：停用的跳过，坏的只跳过它自己。
+#[test]
+fn session_create_mcp_servers_parse_from_the_array_shape() {
+    let (servers, warnings) = parse_session_servers(&[
+        json!({
+            "name": "heart",
+            "type": "http",
+            "url": "https://mcp.example.com/mcp",
+            "headers": {"Authorization": "Bearer t"}
+        }),
+        json!({"name": "off", "command": "x", "enabled": false}),
+        json!({"name": "heart", "type": "http", "url": "https://dup"}),
+        json!({"type": "http", "url": "https://no-name"}),
+        json!("not-an-object"),
+    ]);
+    assert_eq!(servers.len(), 1);
+    assert_eq!(servers[0].name, "heart");
+    assert_eq!(
+        servers[0].transport,
+        McpTransportConfig::http(
+            "https://mcp.example.com/mcp",
+            [("Authorization".to_owned(), "Bearer t".to_owned())].into(),
+        )
+    );
+    assert_eq!(
+        warnings,
+        [
+            "session.create.mcpServers: duplicate server name \"heart\"; keeping the first",
+            "session.create.mcpServers[3].name: expected a non-empty string",
+            "session.create.mcpServers[4]: expected an object",
+        ]
+    );
+}

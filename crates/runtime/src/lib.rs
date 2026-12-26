@@ -25,7 +25,8 @@ mod table;
 mod usage;
 mod workspace_sessions;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use rust_cli_agents::AgentCatalog;
@@ -186,6 +187,9 @@ pub struct LocalKernel {
     prompt: Arc<rust_cli_kernel_api::session_prompt::SessionPrompt>,
     /// 前端层（入口注入，`Extensions::frontend_prompt`）：context 与每个会话 actor 共用这一份。
     frontend_prompt: Option<Arc<dyn rust_cli_kernel_api::frontend_prompt::FrontendPrompt>>,
+    /// 会话级运行上下文（x-studio 池化）：`session.create` 带来的 MCP 服务器与环境变量。不落库：进程内建
+    /// （含对库里已有会话的重建请求）记录，会话冷打开时取用。
+    session_contexts: Mutex<HashMap<SessionId, rust_cli_kernel_api::session_context::SessionRuntimeContext>>,
 }
 
 impl LocalKernel {
@@ -371,6 +375,7 @@ impl LocalKernel {
             forks: Arc::default(),
             prompt: Arc::default(),
             frontend_prompt: extensions.frontend_prompt,
+            session_contexts: Mutex::default(),
         }
     }
 

@@ -65,20 +65,29 @@ impl McpSessions {
     }
 
     /// 会话 actor 启动：建它的那一份并开始连接（不等）。同一个会话再次启动（关闭之后重开）时是新的一份。
-    pub fn opened(&self, session: &SessionId) {
+    ///
+    /// `extra` 是这个会话自带的服务器（`session.create.mcpServers`）：与工作区级的会话服务器一起连在
+    /// 这个会话自己的一份里，不进别的会话。
+    pub fn opened(&self, session: &SessionId, extra: &[McpServer]) {
+        if self.sharing != McpSharing::PerSession {
+            return;
+        }
         let Some((workspace, servers)) = self.servers.get() else {
             return;
         };
-        if servers.is_empty() {
+        if servers.is_empty() && extra.is_empty() {
             return;
         }
         let mut owned = self.owned.lock_unpoisoned();
         if owned.contains_key(session) {
             return;
         }
+        let mut all = servers.clone();
+        all.extend(extra.iter().cloned());
+        let count = all.len();
         let manager = Arc::new(self.shared.sibling());
-        manager.start(workspace.clone(), servers.clone());
-        tracing::info!(event = "mcp.session.opened", session = %session, servers = servers.len(), "session MCP connections started");
+        manager.start(workspace.clone(), all);
+        tracing::info!(event = "mcp.session.opened", session = %session, servers = count, "session MCP connections started");
         owned.insert(session.clone(), manager);
     }
 

@@ -28,7 +28,9 @@ pub use config::{
 };
 pub use declaration::{Declaration, declaration_digest};
 pub use manager::{McpManager, McpSet, McpSignIns};
-pub use node_config::{NodeMcpServer, anchor_project_cwd, config_dir, parse_node_servers};
+pub use node_config::{
+    NodeMcpServer, anchor_project_cwd, config_dir, parse_node_servers, parse_session_servers,
+};
 pub use parse::{expand_vars, merge_scopes, parse_servers, parse_servers_keeping};
 pub use sessions::McpSessions;
 pub use startup::{

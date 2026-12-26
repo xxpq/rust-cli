@@ -308,10 +308,12 @@ impl LocalKernel {
             forks: self.forks.clone(),
             frontend_prompt: self.frontend_prompt.clone(),
         };
+        let session_mcp_servers = state.session_mcp_servers.clone();
         let session = Arc::new(Session::spawn(deps, state, opened));
         tracing::info!(event = "session.open", session = %id, opened = ?opened, "session opened");
         // 会话级的 MCP 连接（`PerSession`，ext.md §3.9）：会话 actor 启动时开始连接，释放时在 `SessionScoped` 里断开。
-        self.ext.session_opened(&id);
+        // 会话级运行上下文里的 MCP 服务器（`session.create.mcpServers`）也在这里开工。
+        self.ext.session_opened(&id, &session_mcp_servers);
         sessions.insert(
             id,
             Slot::Open(Open {

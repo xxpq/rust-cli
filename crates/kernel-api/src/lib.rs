@@ -134,6 +134,7 @@ pub mod rewind_preview;
 pub mod run_ledger;
 pub mod run_tools;
 pub mod session_api;
+pub mod session_context;
 pub mod session_facts;
 pub mod session_follow;
 pub mod session_ops;

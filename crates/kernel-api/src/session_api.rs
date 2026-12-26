@@ -173,6 +173,18 @@ pub trait Kernel: Send + Sync {
         self.create_session(request).await
     }
 
+    /// 同 [`Kernel::create_session_as`]，另带会话级运行上下文（协议 v5 `session.create` 的
+    /// `mcpServers` 与 `config.env`）。对已经存在于库里的会话也记录上下文：会话随后冷打开
+    /// （或已经在当前进程里）时应用。缺省忽略上下文，按 [`Kernel::create_session_as`] 建会话。
+    async fn create_session_with_context(
+        &self,
+        request: CreateSession,
+        _context: crate::session_context::SessionRuntimeContext,
+        source: StartSource,
+    ) -> Result<SessionId, KernelError> {
+        self.create_session_as(request, source).await
+    }
+
     /// 同 [`Kernel::open_session`]，另给 SessionStart 的来源（刚 fork 出的会话是 `Fork`）。
     /// 会话已经打开时来源不起作用。
     async fn open_session_as(

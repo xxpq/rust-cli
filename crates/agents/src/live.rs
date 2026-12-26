@@ -156,6 +156,8 @@ pub(crate) struct LiveAgent {
     pub(crate) disallowed_tools: Vec<String>,
     /// 派生时父调用的附加工作目录（session-dirs.md §3.3）：之后不跟父会话（同 `workspace`），它再派生的也继承。
     pub(crate) additional_directories: Vec<rust_cli_kernel_api::env::EnvPath>,
+    /// 派生时父会话的会话级环境变量（x-studio 池化的 `session.create.config.env`）：后台子代理的 shell 工具沿用。
+    pub(crate) session_env: std::collections::BTreeMap<String, String>,
     /// 派生它的运行的会话偏好（app-prefs.md §4.2）：这个子代理的每次运行（含续跑）都带着，它再派生的也继承。
     pub(crate) preferences: rust_cli_kernel_api::session_preferences::SessionPreferences,
     /// 派生它的运行钉住的模型可见输入（context.md §15.3）：后台运行用它；前台读父会话现在的。只有 fork 子代理的 system 读它。

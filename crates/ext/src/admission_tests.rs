@@ -150,7 +150,7 @@ async fn project_servers_without_trust_are_not_connected() {
     let trusted = Arc::new(Trusted::default());
     let ext = ext(fake.clone(), &scope, trusted.clone()).await;
     let one = SessionId::new("sess_1");
-    ext.session_opened(&one);
+    ext.session_opened(&one, &[]);
     assert_eq!(settled(&ext, None, "user").await, McpServerState::Connected);
     // 没准入：不连，界面按“没连上”报，原因写明没信任；用户级的不问
     assert_eq!(settled(&ext, None, "shared").await, McpServerState::Failed);
@@ -181,7 +181,7 @@ async fn trust_reaches_the_kernel_by_readmit_and_sessions_on_their_next_open() {
     let trusted = Arc::new(Trusted::default());
     let ext = ext(fake.clone(), &scope, trusted.clone()).await;
     let one = SessionId::new("sess_1");
-    ext.session_opened(&one);
+    ext.session_opened(&one, &[]);
     settled(&ext, None, "shared").await;
     settled(&ext, Some(&one), "session").await;
     trusted.trust("shared");
@@ -202,7 +202,7 @@ async fn trust_reaches_the_kernel_by_readmit_and_sessions_on_their_next_open() {
         Some(McpServerState::Failed)
     );
     let two = SessionId::new("sess_2");
-    ext.session_opened(&two);
+    ext.session_opened(&two, &[]);
     assert_eq!(
         settled(&ext, Some(&two), "session").await,
         McpServerState::Connected

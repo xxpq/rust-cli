@@ -339,6 +339,7 @@ impl Actor {
             selection: Some(self.selection.clone()),
             goal: self.goal.condition(),
             additional_directories: self.additional_directories.clone(),
+            session_env: self.session_env.clone(),
             session_rules: self.session_rules.clone(),
             auto_denials: self.auto_denials,
             prompt: self.prompt.current(),

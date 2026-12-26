@@ -242,6 +242,13 @@ impl Tool for AgentTool {
             intent.as_deref(),
         )
         .await;
+        // 派生时父会话的会话级环境变量（x-studio 池化的 HEART_*）：后台子代理的 shell 工具沿用。
+        let session_env = context
+            .session_ops
+            .view()
+            .await
+            .map(|view| view.session_env)
+            .unwrap_or_default();
         let entry = LiveAgent {
             agent,
             child,
@@ -274,6 +281,7 @@ impl Tool for AgentTool {
             // 派生它的运行不许用的工具（session-lifecycle.md §10.15）：取自调用上下文里这次运行的工具，名单只在那里。
             disallowed_tools: context.tools.disallowed().to_vec(),
             additional_directories: context.additional_directories.clone(),
+            session_env,
             preferences: parent.preferences,
             prompt: parent.prompt.clone(),
             session_rules: context.session_rules.clone(),

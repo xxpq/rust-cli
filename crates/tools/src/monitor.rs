@@ -244,8 +244,15 @@ impl Tool for MonitorTool {
             &context.session,
         )
         .await;
+        let session_env = context
+            .session_ops
+            .view()
+            .await
+            .map(|view| view.session_env)
+            .unwrap_or_default();
         let start = StartCommand {
             shell: ShellKind::Bash,
+            env: session_env,
             cwd_scope: CwdScope::Pinned,
             sandbox: if socket.is_some() {
                 None

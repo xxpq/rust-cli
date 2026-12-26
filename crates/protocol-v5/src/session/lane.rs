@@ -75,6 +75,8 @@ pub(crate) enum Operation {
         persistence: Persistence,
         /// `executionDirectories`（protocol-v5.md §32）：建会话时的附加工作目录。
         directories: Vec<rust_cli_kernel_api::env::EnvPath>,
+        /// 会话级运行上下文（`mcpServers` 与 `config.env`）：交给内核，随会话开启生效。
+        context: rust_cli_kernel_api::session_context::SessionRuntimeContext,
     },
     Rename(String),
     Delete,
@@ -647,7 +649,8 @@ impl Lane {
             Operation::Create {
                 persistence,
                 directories,
-            } => self.create(persistence, directories).await,
+                context,
+            } => self.create(persistence, directories, context).await,
             Operation::Rename(title) => match self.kernel().await {
                 Ok(kernel) => match kernel
                     .kernel
@@ -754,6 +757,7 @@ impl Lane {
         &mut self,
         persistence: Persistence,
         directories: Vec<rust_cli_kernel_api::env::EnvPath>,
+        context: rust_cli_kernel_api::session_context::SessionRuntimeContext,
     ) -> Outcome {
         let kernel = match self.kernel().await {
             Ok(kernel) => kernel,
@@ -775,7 +779,7 @@ impl Lane {
         };
         if let Err(error) = kernel
             .kernel
-            .create_session_as(request, StartSource::Startup)
+            .create_session_with_context(request, context, StartSource::Startup)
             .await
         {
             return Outcome::Created(Err(error));

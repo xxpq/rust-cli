@@ -212,6 +212,7 @@ pub(crate) fn start_command(
         },
         sandbox: request.sandbox.map(sandbox),
         kind,
+        env: request.env,
     })
 }
 

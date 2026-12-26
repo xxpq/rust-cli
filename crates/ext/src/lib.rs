@@ -197,8 +197,18 @@ impl Ext {
     }
 
     /// 会话 actor 启动（ext.md §3.9）：`PerSession` 时建这个会话的那一份连接、开始连接（不等）。
-    pub fn session_opened(&self, session: &SessionId) {
-        self.sessions.opened(session);
+    /// `extra` 是 `session.create.mcpServers` 带来的会话级服务器（node 配置形状的 JSON 数组）。
+    pub fn session_opened(&self, session: &SessionId, extra: &[serde_json::Value]) {
+        let servers = if extra.is_empty() {
+            Vec::new()
+        } else {
+            let (servers, warnings) = crate::mcp::parse_session_servers(extra);
+            for warning in warnings {
+                tracing::warn!(event = "mcp.session.config", session = %session, warning, "session MCP server config ignored");
+            }
+            servers
+        };
+        self.sessions.opened(session, &servers);
     }
 
     /// 会话释放：去掉它的 WaitForMcpServers 声明（ext.md D34）与 sampling 的会话记录（§3.14.1），断开它的那一份连接。

@@ -267,6 +267,7 @@ pub(crate) fn running(agent: &str, root: &str) -> crate::live::LiveAgent {
         fork_prefix: None,
         disallowed_tools: Vec::new(),
         additional_directories: Vec::new(),
+        session_env: Default::default(),
         preferences: Default::default(),
         prompt: Default::default(),
         session_rules: Vec::new(),

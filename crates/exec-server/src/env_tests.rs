@@ -65,6 +65,7 @@ fn start(operation: &str) -> Request {
             hook: None,
             on_timeout: None,
             socket: None,
+            env: Default::default(),
         }),
     }
 }

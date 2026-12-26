@@ -364,6 +364,55 @@ pub fn parse_node_servers(
     (found, warnings)
 }
 
+/// `session.create.mcpServers` 的数组（每项是一个带 `name` 的 Node 服务器配置）→ 服务器与警告。
+///
+/// 数组先折成 `mcp.servers` 同形的对象（名字作键、去掉 `name`），再走 [`parse_node_servers`] 的 schema 解析；
+/// 停用的（`enabled: false`）跳过。重复的名字保留第一个并记警告。
+pub fn parse_session_servers(servers: &[Value]) -> (Vec<McpServer>, Vec<String>) {
+    let mut table = serde_json::Map::new();
+    let mut warnings = Vec::new();
+    for (index, value) in servers.iter().enumerate() {
+        let Some(object) = value.as_object() else {
+            warnings.push(format!(
+                "session.create.mcpServers[{index}]: expected an object"
+            ));
+            continue;
+        };
+        let name = object
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if name.is_empty() {
+            warnings.push(format!(
+                "session.create.mcpServers[{index}].name: expected a non-empty string"
+            ));
+            continue;
+        }
+        if table.contains_key(name) {
+            warnings.push(format!(
+                "session.create.mcpServers: duplicate server name \"{name}\"; keeping the first"
+            ));
+            continue;
+        }
+        let mut config = object.clone();
+        config.remove("name");
+        table.insert(name.to_owned(), Value::Object(config));
+    }
+    let (found, more) = parse_node_servers(
+        &Value::Object(table),
+        McpScope::Dynamic,
+        "session.create.mcpServers",
+    );
+    warnings.extend(more);
+    let servers = found
+        .into_iter()
+        .filter(|server| server.enabled)
+        .map(|server| server.server)
+        .collect();
+    (servers, warnings)
+}
+
 #[cfg(test)]
 #[path = "node_config_tests.rs"]
 mod tests;

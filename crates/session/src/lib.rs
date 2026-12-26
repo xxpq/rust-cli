@@ -82,6 +82,7 @@ mod watched;
 mod works;
 mod workspace;
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -249,6 +250,10 @@ pub struct SessionState {
     pub session_rules: Vec<rust_cli_kernel_api::permission::SourcedRule>,
     /// 会话钉住的模型可见输入（docs/specs/rust-cli/context.md §15.3）：组装方按内核缺省与库里的记录建好；缺省是空的那一份（测试）。
     pub prompt: PromptPin,
+    /// 会话级环境变量（x-studio 池化经 `session.create.config.env` 注入）：不落库，只在本进程这个会话生效。
+    pub session_env: BTreeMap<String, String>,
+    /// 会话级 MCP 服务器（`session.create.mcpServers` 的 opaque JSON）：不落库，会话打开时交给 ext 建会话级连接。
+    pub session_mcp_servers: Vec<serde_json::Value>,
 }
 
 impl SessionState {
@@ -282,6 +287,8 @@ impl SessionState {
             preferences: Default::default(),
             session_rules: Vec::new(),
             prompt: PromptPin::created(Default::default()),
+            session_env: BTreeMap::new(),
+            session_mcp_servers: Vec::new(),
         }
     }
 
@@ -322,6 +329,8 @@ impl SessionState {
             preferences: Default::default(),
             session_rules: Vec::new(),
             prompt: PromptPin::created(Default::default()),
+            session_env: BTreeMap::new(),
+            session_mcp_servers: Vec::new(),
         }
     }
 }
@@ -677,3 +686,7 @@ mod replace_tests;
 #[cfg(test)]
 #[path = "auto_denials_tests.rs"]
 mod auto_denials_tests;
+
+#[cfg(test)]
+#[path = "session_env_tests.rs"]
+mod session_env_tests;

@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   prepare:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.metadata.outputs.matrix }}
       version: ${{ steps.metadata.outputs.version }}
@@ -48,7 +48,7 @@ jobs:
         run: node --test scripts/npm/package.test.mjs scripts/npm/smoke.test.mjs scripts/npm/toolchain.test.mjs
       - name: Pack entry
         run: node scripts/npm/package.mjs entry - dist/rust-cli-npm
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-entry
           path: dist/rust-cli-npm/*.tgz
@@ -95,7 +95,7 @@ jobs:
           PLATFORM: ${{ matrix.id }}
           EXE: ${{ matrix.os == 'win32' && '.exe' || '' }}
         run: node scripts/npm/package.mjs "$PLATFORM" "target/$TARGET/release/zcode-rs$EXE" dist/rust-cli-npm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: npm-entry
           path: dist/rust-cli-npm
@@ -105,7 +105,7 @@ jobs:
       # ARGV0 运行，Linux 上不依赖 libstdc++.so。
       - name: Install packed CLI, open the session store and check migrations and bundled tools
         run: node scripts/npm/smoke.mjs dist/rust-cli-npm "${{ matrix.id }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: npm-${{ matrix.id }}
           path: dist/rust-cli-npm/x-studio-zcode-${{ matrix.id }}-*.tgz
@@ -115,7 +115,7 @@ jobs:
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: [prepare, build]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
@@ -127,7 +127,7 @@ jobs:
         with:
           node-version-file: mise.toml
           package-manager-cache: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: npm-*
           merge-multiple: true
@@ -139,11 +139,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: [prepare, build]
     name: Upload platform binaries to GitHub Release
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: npm-*
           merge-multiple: true

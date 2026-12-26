@@ -1,5 +1,7 @@
 //! shell DTO 的序列化往返（docs/specs/rust-cli/README.md §6 规则 8）。
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
@@ -51,6 +53,7 @@ fn start_command_round_trips_with_every_kind() {
                 deadline_ms: Some(600_000),
             }),
         },
+        env: BTreeMap::from([("HEART_CHAT_ID".to_owned(), "c1".to_owned())]),
     };
     round_trip(&start);
     for kind in [

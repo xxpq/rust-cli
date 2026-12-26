@@ -96,6 +96,7 @@ pub(crate) fn start_command() -> StartCommand {
             url: "ws://127.0.0.1:1/".to_owned(),
             protocols: Vec::new(),
         }),
+        env: BTreeMap::new(),
     }
 }
 

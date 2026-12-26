@@ -24,7 +24,8 @@ fn fake() -> Arc<FakeMcp> {
     Arc::new(
         FakeMcp::default()
             .with("alpha", server(json!({"tools": {}}), None, lister("probe")))
-            .with("beta", server(json!({"tools": {}}), None, lister("probe"))),
+            .with("beta", server(json!({"tools": {}}), None, lister("probe")))
+            .with("gamma", server(json!({"tools": {}}), None, lister("probe"))),
     )
 }
 
@@ -109,8 +110,8 @@ async fn each_session_owns_its_connections_and_shared_servers_connect_once() {
     let scope = TaskScope::root("test", |_| {});
     let ext = ext(fake.clone(), &scope, McpSharing::PerSession).await;
     let (one, two) = (SessionId::new("sess_1"), SessionId::new("sess_2"));
-    ext.session_opened(&one);
-    ext.session_opened(&two);
+    ext.session_opened(&one, &[]);
+    ext.session_opened(&two, &[]);
     let view_one = ext.registry().view(&one);
     let view_two = ext.registry().view(&two);
     until_listed(&view_one, "mcp__alpha__probe").await;
@@ -147,7 +148,7 @@ async fn a_process_wide_set_does_not_connect_per_session() {
     let scope = TaskScope::root("test", |_| {});
     let ext = ext(fake.clone(), &scope, McpSharing::Process).await;
     let one = SessionId::new("sess_1");
-    ext.session_opened(&one);
+    ext.session_opened(&one, &[]);
     let view = ext.registry().view(&one);
     until_listed(&view, "mcp__alpha__probe").await;
     until_listed(&view, "mcp__beta__probe").await;
@@ -156,4 +157,30 @@ async fn a_process_wide_set_does_not_connect_per_session() {
     assert_eq!(connects(&fake, "beta"), 1);
     assert_eq!(ext.mcp_sessions().open_sets(), 0);
     assert_eq!(names(&ext.registry()), names(&view));
+}
+
+/// `session.create.mcpServers` 带来的会话级服务器（x-studio 池化）：只连同名的这一个会话，别的会话看不到也连不上；
+/// 一起走会话自己的那一份，会话释放即断。
+#[tokio::test]
+async fn session_config_servers_connect_only_in_their_session() {
+    let fake = fake();
+    let scope = TaskScope::root("test", |_| {});
+    let ext = ext(fake.clone(), &scope, McpSharing::PerSession).await;
+    let (one, two) = (SessionId::new("sess_1"), SessionId::new("sess_2"));
+    let extra = json!([{
+        "name": "gamma",
+        "command": "node",
+        "type": "stdio"
+    }]);
+    ext.session_opened(&one, extra.as_array().unwrap());
+    ext.session_opened(&two, &[]);
+    let view_one = ext.registry().view(&one);
+    let view_two = ext.registry().view(&two);
+    until_listed(&view_one, "mcp__gamma__probe").await;
+    assert!(!names(&view_two).contains(&"mcp__gamma__probe".to_owned()));
+    assert_eq!(connects(&fake, "gamma"), 1);
+    assert_eq!(ext.mcp_sessions().open_sets(), 2);
+    ext.session_released(&one);
+    let after = names(&ext.registry().view(&one));
+    assert!(!after.contains(&"mcp__gamma__probe".to_owned()));
 }

@@ -186,6 +186,8 @@ pub(crate) struct Setup {
     pub loop_compactor: Arc<dyn rust_cli_kernel_api::orchestration::Compactor>,
     /// 起始的附加工作目录（dirs_tests.rs）；缺省没有。
     pub additional_directories: Vec<EnvPath>,
+    /// 会话级环境变量（session_env_tests.rs）；缺省没有。
+    pub session_env: std::collections::BTreeMap<String, String>,
     /// 冷加载时 ExitPlanMode 给出的计划（fork_as_tests.rs）；缺省没有。
     pub plans: Vec<rust_cli_kernel_api::plan::ShownPlan>,
 }
@@ -234,6 +236,7 @@ impl Setup {
             compactor: Arc::new(NeverCompact),
             loop_compactor: Arc::new(NeverCompact),
             additional_directories: Vec::new(),
+            session_env: Default::default(),
             plans: Vec::new(),
         }
     }
@@ -357,6 +360,8 @@ impl Setup {
                 preferences: Default::default(),
                 session_rules: Vec::new(),
                 prompt: crate::PromptPin::created(Default::default()),
+                session_env: self.session_env,
+                session_mcp_servers: Vec::new(),
             },
             self.opened,
         );

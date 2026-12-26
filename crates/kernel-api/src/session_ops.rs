@@ -8,6 +8,7 @@
 //! 方法都没有缺省体：包在会话外面的一层（子代理的输出端）漏转发一个方法是编译错误。测试替身用
 //! `testing::OpsOverride`（全委托给 `testing::NoSession`，只覆盖关心的方法）。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -50,6 +51,9 @@ pub struct RunView {
     /// 会话钉住的模型可见输入（docs/specs/rust-cli/context.md §15.3）：owner 是会话 actor（压缩之后在这里换成重钉的那一份）；
     /// 子代理是派生它的运行的（fork 的 system 与父会话逐字相同）。
     pub prompt: Arc<SessionPrompt>,
+    /// 会话级环境变量（x-studio 池化经 `session.create.config.env` 注入）：注入到这个会话执行的 shell 命令
+    /// （Bash / Monitor）环境；不写进进程环境，跨会话不共享。
+    pub session_env: BTreeMap<String, String>,
 }
 
 impl RunView {
@@ -66,6 +70,7 @@ impl RunView {
             session_rules: Vec::new(),
             auto_denials: DenialCounts::default(),
             prompt: Arc::default(),
+            session_env: BTreeMap::new(),
         }
     }
 

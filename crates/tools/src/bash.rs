@@ -433,8 +433,15 @@ impl BashTool {
             let roots = vec![workspace.root.clone()];
             (workspace.root.clone(), CwdScope::Session { roots })
         };
+        let session_env = context
+            .session_ops
+            .view()
+            .await
+            .map(|view| view.session_env)
+            .unwrap_or_default();
         let start = StartCommand {
             timeout_ms: start_timeout,
+            env: session_env,
             shell: ShellKind::Bash,
             cwd_scope,
             sandbox: self.sandbox_for(&input),

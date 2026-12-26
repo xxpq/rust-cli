@@ -344,6 +344,8 @@ impl Shells {
         let mut env = environ::project(self.config.env.vars(), Some(&shell_name));
         // 执行器的服务端按客户端实例填的变量（远端执行 F96，remote-exec.md §23.5）：加在投影之后，`None` 是去掉。
         environ::apply(&mut env, overrides);
+        // 命令自己的环境变量（会话级注入，kernel-api `StartCommand::env`）：加在投影与推来的变量之后。
+        env.extend(request.env.clone());
         let hook = match &request.kind {
             CommandKind::Hook { hook } => Some(hook),
             CommandKind::Foreground { .. }

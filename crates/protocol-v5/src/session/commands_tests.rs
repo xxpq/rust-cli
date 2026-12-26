@@ -928,3 +928,59 @@ fn lock_refusals_map_to_their_codes() {
     };
     assert!(noop.noop);
 }
+
+/// `session.create` 的会话级运行上下文（x-studio 池化）：`mcpServers` 与 `config.env` 交给通道；形状不对时带字段路径拒绝。
+#[test]
+fn session_create_hands_its_runtime_context_to_the_lane() {
+    let create = envelope(
+        types::SESSION_CREATE,
+        json!({
+            "sessionId": "ses_2",
+            "mcpServers": [{
+                "name": "heart",
+                "type": "http",
+                "url": "http://127.0.0.1:1/mcp?chatId=c1",
+                "headers": {"Authorization": "Bearer t"}
+            }],
+            "config": {"env": {"HEART_CHAT_ID": "c1"}, "ignored": true}
+        }),
+    );
+    let Ok(Accepted {
+        op: Operation::Create { context, .. },
+        ..
+    }) = accept(&create, None, None)
+    else {
+        panic!("not a create");
+    };
+    assert_eq!(context.mcp_servers.len(), 1);
+    assert_eq!(context.env.get("HEART_CHAT_ID").map(String::as_str), Some("c1"));
+
+    let unnamed = envelope(
+        types::SESSION_CREATE,
+        json!({"sessionId": "ses_2", "mcpServers": [{"type": "http", "url": "http://x"}]}),
+    );
+    assert_eq!(
+        code(&refused(&unnamed)),
+        (
+            codes::PRECONDITION_INVALID_PAYLOAD,
+            Some("mcpServers[0].name")
+        )
+    );
+    let bad_env = envelope(
+        types::SESSION_CREATE,
+        json!({"sessionId": "ses_2", "config": {"env": {"HEART_CHAT_ID": 1}}}),
+    );
+    assert_eq!(
+        code(&refused(&bad_env)),
+        (
+            codes::PRECONDITION_INVALID_PAYLOAD,
+            Some("config.env.HEART_CHAT_ID")
+        )
+    );
+    // `config` 对别的调用方是不透明字段：不是对象时不解释，也不拒绝。
+    let opaque = envelope(
+        types::SESSION_CREATE,
+        json!({"sessionId": "ses_2", "config": "opaque"}),
+    );
+    assert!(accept(&opaque, None, None).is_ok());
+}

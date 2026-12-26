@@ -139,6 +139,8 @@ async fn an_agent_notice_starts_a_turn_and_is_acked_after_the_commit() {
             preferences: Default::default(),
             session_rules: Vec::new(),
             prompt: crate::PromptPin::created(Default::default()),
+        session_env: Default::default(),
+        session_mcp_servers: Vec::new(),
         },
         Opened::Loaded,
     );

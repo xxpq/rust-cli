@@ -304,18 +304,34 @@ impl SessionOps for ChildSink {
         // 修 bug（工作线 HOOKS-2，hooks.md §5.3）：后台以前给 None，prompt hook 没有回退模型、一律不发请求，而 App 缺省把
         // 子代理放到后台。后台没有父调用、读不到父会话现在的值，用它自己这次运行的模型（`inherit` 与 fork 是派生时父运行的）。
         // 钉住的模型可见输入（context.md §15.3）同规则层：前台是父会话现在的（压缩之后重钉的那一份），后台是派生时的。
-        let (selection, session_rules, prompt) = match &self.parent {
+        let (selection, session_rules, prompt, session_env) = match &self.parent {
             Some(parent) => match parent.ops.view().await {
-                Some(view) => (view.selection, view.session_rules, view.prompt),
-                None => (None, agent.session_rules, agent.prompt),
+                Some(view) => (
+                    view.selection,
+                    view.session_rules,
+                    view.prompt,
+                    view.session_env,
+                ),
+                None => (
+                    None,
+                    agent.session_rules,
+                    agent.prompt,
+                    agent.session_env,
+                ),
             },
-            None => (Some(agent.selection), agent.session_rules, agent.prompt),
+            None => (
+                Some(agent.selection),
+                agent.session_rules,
+                agent.prompt,
+                agent.session_env,
+            ),
         };
         Some(RunView {
             selection,
             additional_directories: agent.additional_directories,
             session_rules,
             prompt,
+            session_env,
             auto_denials: *self.denials.lock_unpoisoned(),
             ..RunView::new(mode, agent.workspace)
         })

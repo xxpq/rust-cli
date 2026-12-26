@@ -1,6 +1,7 @@
 //! 内核会话 API 的本地实现（[`Kernel`]）：建会话、打开会话（冷加载）、列出会话。
 
 use super::*;
+use rust_cli_base::sync::LockUnpoisoned;
 use rust_cli_kernel_api::permission::ExecutionState;
 use rust_cli_kernel_api::session_api::Persistence;
 use rust_cli_kernel_api::session_preferences::OpenStart;
@@ -13,6 +14,19 @@ use rust_cli_session::PromptPin;
 impl Kernel for LocalKernel {
     async fn create_session(&self, request: CreateSession) -> Result<SessionId, KernelError> {
         self.create_session_as(request, StartSource::Startup).await
+    }
+
+    async fn create_session_with_context(
+        &self,
+        request: CreateSession,
+        context: rust_cli_kernel_api::session_context::SessionRuntimeContext,
+        start: StartSource,
+    ) -> Result<SessionId, KernelError> {
+        // 先记上下文再建：库里已有的会话走 create_session_as 的早退路径，不重写会话行，但之后的冷打开要从这里取。
+        if let Some(id) = request.id.clone() {
+            self.remember_session_context(&id, context);
+        }
+        self.create_session_as(request, start).await
     }
 
     /// 旧会话的询问（agents.md §4.1.2，工作线 F72）。
@@ -114,6 +128,10 @@ impl Kernel for LocalKernel {
         state.additional_directories = additional_directories;
         state.preferences = request.preferences;
         state.prompt = prompt;
+        if let Some(context) = self.session_context(&id) {
+            state.session_env = context.env;
+            state.session_mcp_servers = context.mcp_servers;
+        }
         match request.persistence {
             // 建会话与初始事实同一事务（pg-store.md §3）。云端的会话规则在判决前现读（assemble::gate）。
             Persistence::Immediate => {
@@ -205,6 +223,10 @@ impl Kernel for LocalKernel {
             .entries(session, entry_kinds::SYSTEM_PIN)
             .await?;
         state.prompt = PromptPin::loaded(SystemPin::recorded(&recorded), self.prompt.clone());
+        if let Some(context) = self.session_context(session) {
+            state.session_env = context.env;
+            state.session_mcp_servers = context.mcp_servers;
+        }
         Ok(self.start(state, Opened::Loaded))
     }
 
@@ -453,7 +475,13 @@ impl Kernel for LocalKernel {
     }
 
     async fn delete_session(&self, session: &SessionId) -> Result<(), KernelError> {
-        self.delete(session).await
+        let result = self.delete(session).await;
+        if result.is_ok() {
+            self.session_contexts
+                .lock_unpoisoned()
+                .remove(session);
+        }
+        result
     }
 
     async fn deletion_preview(
@@ -636,6 +664,26 @@ impl Kernel for LocalKernel {
 }
 
 impl LocalKernel {
+    /// 记下会话级运行上下文（x-studio 池化：`session.create` 带来的 MCP 服务器与环境变量）。
+    fn remember_session_context(
+        &self,
+        id: &SessionId,
+        context: rust_cli_kernel_api::session_context::SessionRuntimeContext,
+    ) {
+        if context.is_empty() {
+            self.session_contexts.lock_unpoisoned().remove(id);
+        } else {
+            self.session_contexts.lock_unpoisoned().insert(id.clone(), context);
+        }
+    }
+
+    /// 这个会话此刻记着的运行上下文；没有时 None。
+    fn session_context(
+        &self,
+        id: &SessionId,
+    ) -> Option<rust_cli_kernel_api::session_context::SessionRuntimeContext> {
+        self.session_contexts.lock_unpoisoned().get(id).cloned()
+    }
     /// 打开着的会话的会话层（`/permissions` 的列表）；没有会话或会话没打开时为空（冷打开的会话层本来就是空的）。
     async fn session_rules(
         &self,
