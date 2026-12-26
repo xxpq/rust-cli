@@ -27,6 +27,7 @@ pub(crate) struct FakeConnections {
     view: watch::Sender<McpView>,
     pub(crate) declared: Mutex<Vec<SessionId>>,
     pub(crate) tool_wait: u64,
+    pub(crate) session_waits: Mutex<Vec<u64>>,
 }
 
 impl FakeConnections {
@@ -39,6 +40,7 @@ impl FakeConnections {
             view,
             declared: Mutex::default(),
             tool_wait,
+            session_waits: Mutex::default(),
         })
     }
 
@@ -78,6 +80,10 @@ impl McpConnections for FakeConnections {
 
     fn tool_wait_ms(&self) -> u64 {
         self.tool_wait
+    }
+
+    async fn wait_session_ready(&self, wait_ms: u64) {
+        self.session_waits.lock_unpoisoned().push(wait_ms);
     }
 }
 

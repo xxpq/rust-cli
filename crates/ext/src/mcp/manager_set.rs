@@ -139,4 +139,18 @@ impl McpConnections for McpSet {
             .connect_timeout_ms
             .min(TOOL_WAIT_CAP_MS)
     }
+
+    async fn wait_session_ready(&self, wait_ms: u64) {
+        let Some(own) = &self.own else {
+            return;
+        };
+        if !own.has_pending() {
+            return;
+        }
+        let deadline = self.shared.0.clock.now_ms().saturating_add(wait_ms);
+        self.shared
+            .0
+            .wait_until(deadline, || !own.has_pending())
+            .await;
+    }
 }

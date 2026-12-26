@@ -299,6 +299,35 @@ async fn declared_is_per_session_and_cleared_when_the_session_closes() {
     assert!(!rig.manager.declared(&first));
 }
 
+#[tokio::test(start_paused = true)]
+async fn first_step_wait_only_waits_for_session_owned_connections_and_is_bounded() {
+    use crate::mcp::McpSet;
+
+    let scope = TaskScope::root("test", |_| {});
+    let clock_obj = clock();
+    let fake = Arc::new(FakeMcp::default().with("slow", slow()));
+    let shared = Arc::new(McpManager::new(
+        fake,
+        scope.spawner(),
+        McpSettings::default(),
+        clock_obj.clone(),
+    ));
+    // 内核级集合没有会话自己的一份：即使内核有 pending 服务器也不额外等。
+    let kernel = McpSet::new(shared.clone(), None);
+    let start = clock_obj.now_ms();
+    kernel.wait_session_ready(2_000).await;
+    assert_eq!(clock_obj.now_ms() - start, 0);
+
+    // 会话自己的一份有 slow（永不连上）：有界等到上限后返回，不让首步无限挂住。
+    let own = Arc::new(shared.sibling());
+    own.start(workspace(), vec![config("slow", false, false)]);
+    let session = McpSet::new(shared.clone(), Some(own));
+    let start = clock_obj.now_ms();
+    session.wait_session_ready(2_000).await;
+    assert_eq!(clock_obj.now_ms() - start, 2_000);
+    assert_eq!(session.view().pending(), ["slow"]);
+}
+
 #[tokio::test]
 async fn a_direct_call_waits_at_most_ten_seconds_or_mcp_timeout() {
     let scope = TaskScope::root("test", |_| {});

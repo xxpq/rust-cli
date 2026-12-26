@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rust_cli_base::sync::LockUnpoisoned;
 use rust_cli_kernel_api::abort::Abort;
 use rust_cli_kernel_api::clock::Clock;
 use rust_cli_kernel_api::manage::McpServerState;
@@ -68,6 +69,18 @@ async fn run(
 
 fn lookup() -> Arc<dyn rust_cli_kernel_api::tool::Tool> {
     Arc::new(FakeTool::new(TOOL, true, "value for alpha"))
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_first_step_waits_session_owned_mcp_before_building_its_tool_snapshot() {
+    let connections = FakeConnections::new(Vec::new(), 1_000);
+    let registry = McpRegistry::new(Vec::new(), connections.clone());
+    let ran = run(registry, 0, |_| {}).await;
+    assert_eq!(ran.results.len(), 0);
+    assert_eq!(
+        *connections.session_waits.lock_unpoisoned(),
+        vec![rust_cli_kernel_api::mcp_state::SESSION_MCP_FIRST_STEP_WAIT_MS]
+    );
 }
 
 #[tokio::test(start_paused = true)]

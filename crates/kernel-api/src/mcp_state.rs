@@ -21,6 +21,11 @@ pub const PENDING_LISTED: usize = 30;
 /// （工作线 F122：以前 ext 与 tools 各写一份 5000）。`-p` 的启动等待是另一个设置（ext 的 `startup`）。
 pub const MCP_WAIT_MS: u64 = 5_000;
 
+/// 会话级 MCP 首步前的有界等待（毫秒）：App 池化下 `session.create.mcpServers` 注入的会话级
+/// 服务器由该会话自己的 sibling McpManager 异步连接；首个工具快照若仍是 Pending，模型会先看到
+/// `WaitForMcpServers` 而不见 heart MCP 工具。首步前最多等这么久，连不上/超时则照常进入快照。
+pub const SESSION_MCP_FIRST_STEP_WAIT_MS: u64 = 2_000;
+
 /// 一个服务器在某一时点的状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct McpServerView {
@@ -106,6 +111,10 @@ pub trait McpConnections: Send + Sync {
 
     /// 直接调用连接中服务器的工具时，一次模型响应里最多等多久（`min(MCP_TIMEOUT, 10000)` ms）。
     fn tool_wait_ms(&self) -> u64;
+
+    /// 会话级连接的首步有界等待：有本会话自己的那一份连接时，最多等 `wait_ms` 到它们离开
+    /// Pending；没有会话级连接（TUI / `-p` / 无会话 extra）时立即返回。
+    async fn wait_session_ready(&self, _wait_ms: u64) {}
 }
 
 #[cfg(test)]

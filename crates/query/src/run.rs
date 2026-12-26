@@ -286,6 +286,14 @@ pub(crate) async fn run(
     if shutdown(&scope) {
         return Ok(QueryStop::Aborted);
     }
+    // 会话级 MCP 的首步有界等待：App 工作区池化下 `session.create.mcpServers`
+    // 注入的服务器由该会话自己的连接异步起连；不等的话首个工具快照里只有
+    // `WaitForMcpServers` 而没有 heart MCP 工具，模型会先多打一轮等待工具。
+    // 最多等 `SESSION_MCP_FIRST_STEP_WAIT_MS`，没连上就照常生成快照。
+    if let Some(mcp) = scope.parts.tools.mcp() {
+        mcp.wait_session_ready(rust_cli_kernel_api::mcp_state::SESSION_MCP_FIRST_STEP_WAIT_MS)
+            .await;
+    }
     // 这一步的工具快照（query.md §1.3）：运行开始与每个工具批之后各取一次，附件与请求共用。
     let mut step = StepTools::refresh(&scope, inputs.model.selection()).await;
     start(
