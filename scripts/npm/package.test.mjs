@@ -25,6 +25,8 @@ const {
   HANDOFF_VARIABLE,
   executableFile,
   selectPlatform,
+  checkGlibc,
+  compareVersions,
   detectPackageManager,
   managedEnv,
   launch,
@@ -121,6 +123,25 @@ test("Linux ships glibc packages for x64 and arm64", () => {
   );
   assert.equal(selectPlatform("linux", "arm64", "2.35").id, "linux-arm64-gnu");
   assert.throws(() => selectPlatform("linux", "arm64", undefined), /Unsupported/u);
+});
+
+// glibc 基线：Linux 的平台都要写基线（产物要求的最高 glibc 版本不能超过它），
+// 基线也是构建容器与启动器检查的唯一出处。
+test("the Linux platforms declare the glibc baseline they are built against", () => {
+  for (const platform of platforms.filter((item) => item.os === "linux")) {
+    assert.match(platform.glibcMin, /^\d+\.\d+$/u, platform.id);
+    assert.ok(compareVersions(platform.glibcMin, "2.28") <= 0, platform.id);
+  }
+});
+
+// 启动器：系统里的 glibc 比基线还老时，报清楚要哪个版本（loader 只会说 “GLIBC_2.30 not found”）。
+test("the launcher refuses a Linux system whose glibc is older than the baseline", () => {
+  const platform = platforms.find((item) => item.id === "linux-x64-gnu");
+  assert.doesNotThrow(() => checkGlibc(platform, "2.35"));
+  assert.doesNotThrow(() => checkGlibc(platform, "2.28"));
+  assert.throws(() => checkGlibc(platform, "2.17"), /需要 glibc 2.28 或更新/u);
+  assert.equal(compareVersions("2.28", "2.9"), 1);
+  assert.equal(compareVersions("2.9", "2.28"), -1);
 });
 
 // Windows 两个架构都发平台包（docs/specs/rust-cli/embedded-search.md §9.3，工作线 F111）：ARM64 在 GitHub 的 Windows 11 ARM64

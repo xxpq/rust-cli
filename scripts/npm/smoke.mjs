@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspectElf } from "../linux/elf.mjs";
+import { glibcProblems, requiredGlibc } from "../linux/glibc.mjs";
 import { metadata, platforms } from "./package.mjs";
 import { npm } from "./npm.mjs";
 
@@ -174,8 +175,19 @@ async function smoke(directory, id) {
     assert.deepEqual(missing, [], `platform package: ${missing.join(", ")}`);
     const native = join(installed, "bin", executableFile(selected.os));
     if (selected.os === "linux") {
-      const dynamic = dynamicCxxRuntime(inspectElf(await readFile(native)).needed);
+      const bytes = await readFile(native);
+      const dynamic = dynamicCxxRuntime(inspectElf(bytes).needed);
       assert.deepEqual(dynamic, [], `the C++ runtime must be static: ${dynamic.join(", ")}`);
+      // 老服务器跑不起来的根因：产物要的 glibc 版本比系统新，loader 只报一句
+      // “version `GLIBC_2.30' not found”。这里按产物实际要的版本核对基线
+      // （platforms.json 的 glibcMin），超了就是发版失败，不让它流到用户手上。
+      const min = selected.glibcMin;
+      assert.ok(min, `${selected.id} has no glibcMin baseline in platforms.json`);
+      const problems = glibcProblems(bytes, min);
+      assert.deepEqual(problems, [], `${selected.id}: ${problems.join(", ")}`);
+      console.log(
+        `npm install smoke: ${id}: requires glibc ${requiredGlibc(bytes)} (baseline ${min})`,
+      );
     }
     for (const tool of embeddedTools(selected.os)) {
       const shown = await run(native, ["--version"], {

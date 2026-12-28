@@ -44,8 +44,8 @@ jobs:
           import { platforms, verifyVersion } from "./scripts/npm/package.mjs";
           await appendFile(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify({include:platforms})}\nversion=${await verifyVersion()}\n`);
           NODE
-      - name: Test npm packaging
-        run: node --test scripts/npm/package.test.mjs scripts/npm/smoke.test.mjs scripts/npm/toolchain.test.mjs
+      - name: Test npm packaging and the glibc baseline
+        run: node --test scripts/npm/package.test.mjs scripts/npm/smoke.test.mjs scripts/npm/toolchain.test.mjs scripts/npm/linux-build.test.mjs scripts/linux/glibc.test.mjs
       - name: Pack entry
         run: node scripts/npm/package.mjs entry - dist/rust-cli-npm
       - uses: actions/upload-artifact@v7
@@ -59,7 +59,8 @@ jobs:
     needs: prepare
     name: Build ${{ matrix.id }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    # Linux 的编译在容器里，多出镜像与工具链的准备时间。
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -78,16 +79,22 @@ jobs:
         with:
           node-version-file: mise.toml
           package-manager-cache: false
-      # 内嵌的 ugrep 是 C++：linux-gnu 静态链接 libstdc++（要 g++ 与 libstdc++.a），Windows 的 SIMD 文件用 MSVC 的
-      # /arch:AVX512（VS 2019 16.3 起）。缺了在 cargo 之前报错。
-      - name: Install g++ and the static libstdc++
-        if: matrix.os == 'linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends g++
+      # 内嵌的 ugrep 是 C++：Windows 的 SIMD 文件用 MSVC 的 /arch:AVX512（VS 2019 16.3 起）。
+      # Linux 的产物在旧 glibc 的容器里编（下面的 Compile release），C++ 工具链也在容器里装，
+      # 所以这里只查 macOS 与 Windows 的工具链，缺了在 cargo 之前报错。
       - name: Check the C/C++ toolchain for the bundled search tools
+        if: matrix.os != 'linux'
         run: node scripts/npm/toolchain.mjs
       # cargo 产物在三个平台上都叫 zcode-rs（Windows zcode-rs.exe）；打包时 Windows 复制成平台包里的 bin/zcode.exe，
       # 其余平台是 bin/zcode-rs（名字只在启动器 bin/zcode.cjs 定义），进程列表里显示它。用户敲的命令仍是 npm 包 bin 的 zcode。
+      # Linux：链接器按构建机的 glibc 选符号版本，构建机（ubuntu-22.04）的 glibc 2.35 会把产物的版本需求拉到 2.35，
+      # 老服务器（glibc 2.28 之类）起不来。容器里的 glibc 就是基线（platforms.json 的 glibcMin），
+      # Rust 与 C 依赖都在里面编、链；编完按产物的实际需求再核一遍。
+      - name: Compile release (Linux, old glibc container)
+        if: matrix.os == 'linux'
+        run: node scripts/npm/linux-build.mjs "${{ matrix.id }}"
       - name: Compile release
+        if: matrix.os != 'linux'
         run: cargo build --release --locked -p rust-cli --bin zcode-rs --target "${{ matrix.target }}"
       - name: Pack native binary
         env:
@@ -158,10 +165,13 @@ jobs:
 
             平台包：
             - darwin-arm64：Apple Silicon macOS
-            - linux-x64-gnu：x86_64 Linux（glibc）
-            - linux-arm64-gnu：ARM64 Linux（glibc）
+            - linux-x64-gnu：x86_64 Linux（glibc 2.28 或更新）
+            - linux-arm64-gnu：ARM64 Linux（glibc 2.28 或更新）
             - win32-x64：Windows x64
             - win32-arm64：Windows ARM64
+
+            Linux 的包在 glibc 2.28 的镜像里编译，产物的符号版本需求不超过 2.28；发版前会按产物实际要的版本核对，
+            超过基线就发不出去。
 
             每次推送到 main 都会复用同一版本的 Release 并覆盖同名资产文件。npm 包的发布仍通过 `workflow_dispatch` + `publish` 手动触发。
           reuse_releases: true

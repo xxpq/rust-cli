@@ -52,6 +52,29 @@ function selectPlatform(platform, arch, glibc) {
   return selected;
 }
 
+/** 比较两个版本号（"2.28" 与 "2.9"）：按数字分段比，所以 2.28 比 2.9 新。 */
+function compareVersions(a, b) {
+  const left = String(a).split(".").map(Number);
+  const right = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i += 1) {
+    const l = left[i] ?? 0;
+    const r = right[i] ?? 0;
+    if (l !== r) return l < r ? -1 : 1;
+  }
+  return 0;
+}
+
+/**
+ * Linux 上系统的 glibc 比产物要求的基线（platforms.json 的 glibcMin）还老时的报错。
+ * 不查的话，loader 只会说 “version `GLIBC_2.30' not found”，看不出该装什么。
+ */
+function checkGlibc(selected, runtimeGlibc) {
+  const min = selected.glibcMin;
+  if (!min || !runtimeGlibc) return;
+  if (compareVersions(runtimeGlibc, min) >= 0) return;
+  throw new Error(`需要 glibc ${min} 或更新，这个系统是 ${runtimeGlibc}`);
+}
+
 /** 这个目录是不是 pnpm 管理、且其中的入口包就是本包。 */
 function isPnpmOwnedInstall(nodeModulesDir, packageRoot, name) {
   if (!existsSync(join(nodeModulesDir, ".modules.yaml"))) return false;
@@ -288,13 +311,12 @@ function systemIo() {
 }
 
 async function main() {
-  const selected = selectPlatform(
-    process.platform,
-    process.arch,
+  const runtimeGlibc =
     process.platform === "linux"
       ? process.report.getReport().header.glibcVersionRuntime
-      : undefined,
-  );
+      : undefined;
+  const selected = selectPlatform(process.platform, process.arch, runtimeGlibc);
+  checkGlibc(selected, runtimeGlibc);
   const name = `@x-studio/zcode-${selected.id}`;
   let manifest;
   try {
@@ -347,6 +369,8 @@ module.exports = {
   HANDOFF_VARIABLE,
   executableFile,
   selectPlatform,
+  checkGlibc,
+  compareVersions,
   detectPackageManager,
   managedEnv,
   launch,

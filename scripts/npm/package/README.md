@@ -10,7 +10,7 @@ zcode
 Or run `npx @x-studio/zcode`.
 
 Requires Node.js 22.16 or newer. Prebuilt binaries are provided for macOS 13
-or newer, Linux with glibc 2.35 or newer, and Windows. macOS supports ARM64; Linux and Windows
+or newer, Linux with glibc 2.28 or newer, and Windows. macOS supports ARM64; Linux and Windows
 support x64 and ARM64.
 Alpine/musl is not supported by this package.
 
